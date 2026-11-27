@@ -115,7 +115,7 @@ button{cursor:pointer}
   <button class="nav" id="tNext">下一处 ›</button>
   <button class="nav play" id="tPlay">▶ 自动</button>
 </nav>
-<div id="tip">拖动旋转 · 滚轮缩放 · 右键平移 · 点击金色标记和建筑查看介绍 · ← → 切换景点</div>
+<div id="tip">W/S/A/D 或方向键：第一人称前进、后退、左转、右转 · 拖动环顾 · 滚轮缩放 · 点击金色标记查看介绍 · , . 切换景点</div>
 <div id="toast"></div>
 <div id="intro">
   <div class="card">
@@ -1364,8 +1364,43 @@ $('#pClose').onclick=()=>{ $('#panel').classList.add('hidden'); narrStop(); };
 $('#bOverview').onclick=showOverview;
 $('#bRoute').onclick=e=>{ e.target.classList.toggle('on'); routeMesh.visible=inOverview||e.target.classList.contains('on'); };
 let labelsOn=true; $('#bLabels').onclick=e=>{ labelsOn=!labelsOn; e.target.classList.toggle('on',labelsOn); markerGroup.visible=labelsOn; };
-addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.key==='ArrowRight') $('#tNext').click(); else if(e.key==='ArrowLeft') $('#tPrev').click(); else if(e.key==='o'||e.key==='O') showOverview(); else if(e.key===' '){ e.preventDefault(); setPlaying(!playing);} });
+addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.code==='PageDown'||e.code==='Period') $('#tNext').click(); else if(e.code==='PageUp'||e.code==='Comma') $('#tPrev').click(); else if(e.code==='KeyO') showOverview(); else if(e.key===' '){ e.preventDefault(); setPlaying(!playing);} });
 controls.addEventListener('start',()=>{ controls.autoRotate=false; if(playing&&!fly) setPlaying(false); });
+
+/* ---------------- first-person walking: W/S or up/down = forward/back, A/D or left/right = turn, Q/E = sidestep, Shift = run ---------------- */
+const WK={keys:new Set(),on:false,told:false,eye:1.62,d:new V3()};
+const WALKKEY={KeyW:1,ArrowUp:1,KeyS:1,ArrowDown:1,KeyA:1,ArrowLeft:1,KeyD:1,ArrowRight:1,KeyQ:1,KeyE:1};
+addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'||e.ctrlKey||e.metaKey||e.altKey||!WALKKEY[e.code]) return; if(!$('#intro').classList.contains('gone')) return; e.preventDefault(); WK.keys.add(e.code); });
+addEventListener('keyup',e=>{ WK.keys.delete(e.code); if(e.key==='Shift') WK.run=false; });
+addEventListener('keydown',e=>{ if(e.key==='Shift') WK.run=true; });
+addEventListener('blur',()=>{ WK.keys.clear(); WK.run=false; });
+function walkGround(x,z,feet){ const a=HW(x,z); if(a-feet>2.5){ const b=H(x,z); if(b<a) return b; } return a; }
+function walkStep(dt){
+  const K=WK.keys; if(!K.size) return;
+  const f=(K.has('KeyW')||K.has('ArrowUp')?1:0)-(K.has('KeyS')||K.has('ArrowDown')?1:0);
+  const r=(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0);
+  const sd=(K.has('KeyE')?1:0)-(K.has('KeyQ')?1:0);
+  const cp=camera.position;
+  if(fly){ fly=null; controls.enabled=true; }
+  if(playing) setPlaying(false);
+  controls.autoRotate=false;
+  camera.getWorldDirection(WK.d);
+  let yaw=Math.atan2(WK.d.x,WK.d.z), pitch=Math.asin(Math.max(-1,Math.min(1,WK.d.y)));
+  if(!WK.on||cp.y-walkGround(cp.x,cp.z,cp.y-WK.eye)>6){   // come down to the ground: from the air, land on the spot being looked at
+    if(cp.y-HW(cp.x,cp.z)>6){ const tg=controls.target; cp.x=tg.x; cp.z=tg.z; cp.y=HW(tg.x,tg.z)+WK.eye; }
+    pitch=Math.max(-0.35,Math.min(0.35,pitch)); WK.on=true; inOverview=false;
+    if(!WK.told){ WK.told=true; toast('第一人称漫步：W/S 或 ↑/↓ 前进后退 · A/D 或 ←/→ 左右转 · Q/E 横移 · Shift 快走 · 拖动鼠标环顾'); }
+  }
+  yaw-=r*dt*1.7;
+  const sp=(WK.run?9:3.4)*dt, fx=Math.sin(yaw), fz=Math.cos(yaw);
+  let nx=cp.x+(fx*f-fz*sd)*sp, nz=cp.z+(fz*f+fx*sd)*sp;
+  nx=Math.max(GX0+4,Math.min(GX0+GNX-5,nx)); nz=Math.max(GZ0+4,Math.min(GZ0+GNZ-5,nz));
+  const feet=cp.y-WK.eye, g1=walkGround(nx,nz,feet);
+  if(g1-feet<=1.1&&feet-g1<=3){ cp.x=nx; cp.z=nz; }                      // retaining walls and terrace edges stop you; steps and slopes do not
+  const gy=walkGround(cp.x,cp.z,feet)+WK.eye; cp.y+=(gy-cp.y)*Math.min(1,dt*10);
+  const c=Math.cos(pitch); controls.target.set(cp.x+Math.sin(yaw)*c*0.6,cp.y+Math.sin(pitch)*0.6,cp.z+Math.cos(yaw)*c*0.6);
+  PERF.lastInput=performance.now();
+}
 
 /* ---------------- seasons & time ---------------- */
 const SEASONS=[
@@ -1495,7 +1530,7 @@ addEventListener('pointermove',e=>{ if(e.buttons) perfPoke(); },{passive:true,ca
 addEventListener('focus',perfPoke);
 function perfInterval(){
   const since=performance.now()-PERF.lastInput;
-  if(fly||controls.autoRotate||since<1500) return 1000/60;
+  if(fly||controls.autoRotate||since<1500||WK.keys.size) return 1000/60;
   if(!document.hasFocus()||!$('#intro').classList.contains('gone')||(since>45000&&!playing)) return 1000/15;
   return 1000/30;
 }
@@ -1523,6 +1558,7 @@ function frame(){
     else controls.target.lerpVectors(fly.ground?controls.target:fly.t0,fly.t1,fly.ground?Math.min(1,dt*4+sm(0.85,1,k)):e);
     if(k>=1){ controls.target.copy(fly.t1); fly=null; controls.enabled=true; if(playing) scheduleNext(); }
   }
+  walkStep(dt);
   controls.update(); applyLod();
   const gh=H(camera.position.x,camera.position.z)+0.4; if(camera.position.y<gh) camera.position.y=gh;
   camera.updateMatrixWorld();
@@ -1579,7 +1615,7 @@ frame();
 $('#loading').textContent='场景已就绪';
 $('#iTour').onclick=()=>{ $('#intro').classList.add('gone'); goStop(0); };
 $('#iFree').onclick=()=>{ $('#intro').classList.add('gone'); showOverview(); };
-window.__kiyomizu={perf:()=>({fps:Math.round(1000/PERF.iv),quality,frames:PERF.n|0}),HS,goStop,jump:i=>{ goStop(i); if(fly) fly.start=-1e9; },showOverview,scene,renderer,setQuality,camera,controls,flyTo,H,HW,turnJizo,tainai,drinkOtowa,
+window.__kiyomizu={WK,perf:()=>({fps:Math.round(1000/PERF.iv),quality,frames:PERF.n|0}),HS,goStop,jump:i=>{ goStop(i); if(fly) fly.start=-1e9; },showOverview,scene,renderer,setQuality,camera,controls,flyTo,H,HW,turnJizo,tainai,drinkOtowa,
   setSeason:i=>{ seasonIdx=i; applySeason(); }, setTime:i=>{ timeIdx=i; applyTime(); },
   stats:()=>({cards:Object.fromEntries(Object.entries(FOREST).map(([k,v])=>[k,v.cards.items.length])),blobs:Object.fromEntries(Object.entries(FOREST).map(([k,v])=>[k,v.blob.items.length])),branches:FB.length,trees:BIG.length,boxes:Object.fromEntries(Object.entries(BX).map(([k,v])=>[k,v.length])),info:renderer.info.render})};
 </script>
