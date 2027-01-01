@@ -756,7 +756,7 @@ const side=document.getElementById('side');
 const list=document.getElementById('siteList');
 SITES.forEach(s=>{
   const b=document.createElement('button');b.className='site';
-  b.innerHTML=`<span class="no">${s.no}</span><span><b>${s.name}</b><small>${s.cn.includes('·')?s.cn.split('·')[1].trim()+' · ':''}${s.addr.slice(0,3)}</small></span>`;
+  b.innerHTML=`<span class="no">${s.no}</span><span><b>${s.name}</b><small>${s.cn.includes('·')?s.cn.split('·')[1].trim()+' · ':''}${s.addr.replace(/区.*/,'区')}</small></span>`;
   b.onclick=()=>{flyTo(s.x,s.y,560,()=>openCard(s));if(innerWidth<=760)side.classList.remove('open')};
   list.appendChild(b);
 });
@@ -879,15 +879,16 @@ function closeCard(){card.classList.add('hidden');cur=null}
 
 /* ===================== 场景浏览层 ===================== */
 const viewer=document.getElementById('viewer'),vFrame=document.getElementById('vFrame');
+// iframe 用 location.replace 换页：直接改 src 会多出一条浏览历史，使 history.back() 退错
 function openScene(s){
   const p=toScreen(s.x,s.y),r=wrap.getBoundingClientRect();
   viewer.style.setProperty('--cx',(p.x+r.left)+'px');viewer.style.setProperty('--cy',(p.y+r.top)+'px');
   document.getElementById('vTitle').innerHTML=`${s.name}<small>${s.jp}</small>`;
   document.getElementById('vOpen').href=s.href;
-  vFrame.src=s.href;viewer.classList.remove('hidden');
-  history.pushState({site:s.id},'','#'+s.id);
+  vFrame.contentWindow.location.replace(s.href);viewer.classList.remove('hidden');
+  if(location.hash!=='#'+s.id)history.pushState({site:s.id},'','#'+s.id); // 浏览器「前进」触发时已在该记录上，不再新增
 }
-function closeScene(fromPop){viewer.classList.add('hidden');setTimeout(()=>{if(viewer.classList.contains('hidden'))vFrame.src='about:blank'},650);
+function closeScene(fromPop){viewer.classList.add('hidden');setTimeout(()=>{if(viewer.classList.contains('hidden'))vFrame.contentWindow.location.replace('about:blank')},650);
   if(!fromPop&&location.hash)history.back()}
 document.getElementById('vBack').onclick=()=>closeScene(false);
 addEventListener('popstate',()=>{const s=SITES.find(x=>'#'+x.id===location.hash);if(s){openCard(s);openScene(s)}else if(!viewer.classList.contains('hidden'))closeScene(true)});
