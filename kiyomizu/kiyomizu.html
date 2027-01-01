@@ -140,6 +140,8 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 const $ = s => document.querySelector(s);
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
@@ -149,6 +151,15 @@ const pickA = a=>a[Math.floor(rand()*a.length)];
 const PI = Math.PI;
 const V3 = THREE.Vector3;
 const sm=(a,b,x)=>{let t=(x-a)/(b-a);t=t<0?0:t>1?1:t;return t*t*(3-2*t);};
+
+/* ---------------- models made in Blender (sources in blender/): the 本堂 with its stage, the maples, the traveller ---------------- */
+let MODEL;
+try{
+  const gl=new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/'));
+  const [butai,momiji,traveller,solid]=await Promise.all([...['butai','momiji','traveller'].map(n=>gl.loadAsync(`models/${n}.glb`)),
+    fetch('models/butai.json').then(r=>{ if(!r.ok) throw new Error('butai.json '+r.status); return r.json(); })]);
+  MODEL={butai,momiji,traveller,solid};
+}catch(e){ $('#loading').textContent='模型载入失败，请检查网络后刷新页面。'; throw e; }
 
 /* ---------------- renderer / scene ---------------- */
 const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -811,37 +822,14 @@ function kake(xs,zs,deckY,has,key='woodOld',r=0.33){
     for(const z of zs){ let run=null; for(let i=0;i<=xs.length;i++){ const ok=i<xs.length&&has(xs[i],z)&&G0(xs[i],z)<yy-1.2; if(ok){ run??=[xs[i],xs[i]]; run[1]=xs[i]; } else if(run){ if(run[1]>run[0]) beam(key,new V3(run[0]-0.7,yy,z),new V3(run[1]+0.7,yy,z),0.24,0.36); run=null; } } }
     for(const x of xs){ let run=null; for(let i=0;i<=zs.length;i++){ const ok=i<zs.length&&has(x,zs[i])&&G0(x,zs[i])<yy-1.5; if(ok){ run??=[zs[i],zs[i]]; run[1]=zs[i]; } else if(run){ if(run[1]>run[0]) beam(key,new V3(x,yy-0.4,run[0]-0.7),new V3(x,yy-0.4,run[1]+0.7),0.24,0.36); run=null; } } } }
 }
+const SOLID=MODEL.solid.colliders;      // what the traveller cannot walk through: [x0,x1,z0,z1,y0,y1]
 {
-  const y=13, k='woodOld';
-  BLD.push([161,205,2,48]);
-  bx(k,163.5,202.5,y-0.25,y+0.2,4,35.2);                                                  // hall floor
-  bx('hinoki',STAGE.x0,STAGE.x1,y-0.25,y+0.12,35,STAGE.z1); bx(k,STAGE.x0-0.1,STAGE.x1+0.1,y-0.5,y-0.25,35,STAGE.z1+0.1);   // 舞台
-  for(const s of [-1,1]){ const x0=s<0?163.5:195, x1=s<0?171:202.5; bx(k,x0,x1,y-0.25,y+0.14,35,43); }    // 翼廊 (楽舎)
-  rail(171,47,195,47,y+0.12,k,1.1); rail(171,43,171,47,y+0.12,k,1.1); rail(195,43,195,47,y+0.12,k,1.1);
-  rail(163.5,43,171,43,y+0.14,k,1.1); rail(195,43,202.5,43,y+0.14,k,1.1); rail(163.5,35.5,163.5,43,y+0.14,k,1.1); rail(202.5,35.5,202.5,43,y+0.14,k,1.1);
-  bx('granite',160.5,205.5,y-0.6,y-0.2,2.5,24.5);
-  // 内陣 (closed, dark) and the open 外陣 in front of it
-  bx('woodDark',166,200,y+0.2,y+6.2,5.5,22); bx('kabeD',165.2,200.8,y+0.2,y+6.2,5,5.6);
-  for(let i=0;i<=9;i++){ const x=165+i*4; for(const z of [22,28.5,35]) post(k,x,z,y+0.2,y+6.4,z===35?0.34:0.3); post(k,x,5,y+0.2,y+6.4,0.3); }
-  for(const x of [165,201]) for(const z of [9.25,13.5,17.75]) post(k,x,z,y+0.2,y+6.4,0.3);
-  for(const x of [165,201]){ bx('kabeD',x-0.1,x+0.1,y+0.2,y+6.2,5,22); bx('vermD',x-0.14,x+0.14,y+0.4,y+4.6,22.3,27.8); }
-  for(let i=0;i<9;i++){ const x0=165.5+i*4; bx('vermD',x0,x0+3,y+0.4,y+4.9,21.85,22.0); if(i%2===0){ bx('gold',x0+1.3,x0+1.7,y+4.3,y+4.9,24.8,25.2); bx('iron',x0+1.47,x0+1.53,y+4.9,y+6.2,24.97,25.03); } }
-  bx(k,164.6,201.4,y+5.6,y+5.9,21.8,35.4); bx(k,164.6,201.4,y+4.9,y+5.1,34.7,35.3);
-  bx('plaster',164.5,201.5,y+6.4,y+7.0,4.5,35.5); bx(k,164.2,201.8,y+7.0,y+7.2,4.2,35.8);
-  // 寄棟造・檜皮葺 main roof, the 裳階 on the sides and the two gabled 翼廊 that frame the stage
-  const ro={b:'bark',th:0.6,capKey:'fas_bark',capW:0.4,capH:0.34,oni:1.6};
-  hipRoof(HONDO.x,HONDO.z,y+7.2,21.8,18.6,y+18,9.5,0,Object.assign({nu:18,nv:10,sag:1.5,lift:1.0,rafters:40,raftKey:k,raftV:0.3},ro));
-  bx('fas_bark',HONDO.x-10.4,HONDO.x+10.4,y+18,y+18.7,HONDO.z-0.4,HONDO.z+0.4);
-  for(const s of [-1,1]){ const xe=HONDO.x+s*23.3, xi=HONDO.x+s*18.2;
-    roofPatch(new V3(xe,y+4.9,2),new V3(xe,y+4.9,33),new V3(xi,y+7.0,33),new V3(xi,y+7.0,2),{b:'bark',th:0.45,sag:0.2,lift:0.5,nu:12,nv:4,rafters:22,raftKey:k});
-    for(let z=5;z<34;z+=4.8) post(k,HONDO.x+s*21.3,z,y-0.2,y+4.5,0.22);
-    bx(k,Math.min(HONDO.x+s*18,HONDO.x+s*22),Math.max(HONDO.x+s*18,HONDO.x+s*22),y-0.25,y+0.15,3,35);
-    irimoya(HONDO.x+s*15.75,y+5.4,37.6,12.4,10.6,3.2,{alongZ:true,b:'bark',th:0.45,rafters:12,raftKey:k,sag:0.35,lift:0.6,capKey:'fas_bark',inset:2.6,gableMat:M.kabeD});
-    for(const zz of [39,43]) for(const xx of [163.5,171]) post(k,HONDO.x+s*(HONDO.x-xx),zz,y+0.14,y+5.2,0.26); }
-  roofPatch(new V3(172,y+5.0,38.2),new V3(194,y+5.0,38.2),new V3(194,y+7.1,33.2),new V3(172,y+7.1,33.2),{b:'bark',th:0.45,sag:0.2,lift:0.1,nu:12,nv:4,rafters:22,raftKey:k});
-  // 懸造: zelkova posts and through-beams carrying the south half of the hall and the stage over the slope
-  const xs=[163.5,167.25,171,175.8,180.6,185.4,190.2,195,198.75,202.5], zs=[26,30.5,35,39,43,47];
-  kake(xs,zs,y,(x,z)=>z<=43.1?true:(x>=171&&x<=195));
+  const y=13; BLD.push([161,205,2,48]);
+  const g=MODEL.butai.scene, done=new Set(); g.position.set(...MODEL.solid.origin); scene.add(g);
+  g.traverse(o=>{ if(!o.isMesh) return; o.castShadow=o.receiveShadow=true; const m=o.material;
+    if(m.name==='lamp'){ o.material=M.lampGlow; return; }      // the hanging lanterns light up with the others
+    if(done.has(m)) return; done.add(m); for(const k of ['map','normalMap']) if(m[k]) m[k].anisotropy=8;
+    patchMat(m,m.name==='hiwada'?{snow:[0.45,0.8,1]}:m.name==='wood'||m.name==='granite'?{snow:[0.6,0.95,0.6]}:{noSnow:true}); });
   // 出世大黒天, 弁慶の錫杖と鉄下駄 at the west entrance
   bx('granite',163.9,165.1,y+0.2,y+0.9,29,30.4); mesh(G.sph,M.black,[164.5,y+1.4,29.7],[0.5,0.55,0.5]); mesh(G.sph,M.gold,[164.5,y+1.95,29.7],[0.22,0.2,0.22]);
   post('iron',166.2,33.6,y+0.2,y+2.8,0.045); post('iron',166.7,33.6,y+0.2,y+1.9,0.035); bx('iron',166.9,167.3,y+0.2,y+0.34,33.4,33.8);
@@ -977,7 +965,7 @@ townFill(-466,-48,-404,236);
 
 /* walking height: the ground, or the decks of the 本堂 / 舞台, the 奥の院 stage and the corridor */
 function HW(x,z){ const h=H(x,z);
-  if(x>163.5&&x<202.5&&z>4&&(z<43||(z<47&&x>171&&x<195))) return Math.max(h,13.14);
+  if(x>163.1&&x<202.9&&z>3.6&&(z<43.4||(z<47.4&&x>171&&x<195))) return Math.max(h,z<35?13.2:13.12);
   if(x>219&&x<250&&z>49&&z<75&&(x<239.5||z>67.5)) return Math.max(h,13.12);
   if(x>133&&x<163.5&&z>25.7&&z<30.3) return Math.max(h,x<148?12.42:12.9);
   return h; }
@@ -1091,7 +1079,12 @@ const SP={
 const TREES={}; for(const k in SP) TREES[k]={blobs:[],cards:[],tips:[]};
 const BARKC={momiji:['#6e665c','#7a7166','#645c54'],kusu:['#5f4a3a','#6a5444','#56443a'],shii:['#4e4a42','#5a554b'],sugi:['#6a4a3a','#5e4234','#74523e'],sakura:['#4a3832','#55403a','#4e3c36']};
 const BIG=[];
+// maples inside the precinct are the Blender model (near and far version, instanced); the ones on the far hills stay simple.
+// shortcut: the cherries borrow the maple model in their own colours, until they get a model with cherry leaves and blossom
+const MAPLES=[];
 function tree(kind,x,z,s,detail){
+  if((kind==='momiji'||kind==='sakura')&&detail!==-1){ const y=H(x,z)-0.05, k=s*R(0.95,1.12); MAPLES.push({kind,x,y,z,v:rand()<0.5?1:2,k:rand(),k2:rand(),m:new THREE.Matrix4().compose(new V3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),R(0,6.28)),new V3(k,k*R(0.95,1.12),k))});
+    SOLID.push([x-0.3,x+0.3,z-0.3,z+0.3,y-1,y+3]); for(let i=0;i<8;i++){ const a=R(0,6.28), r=R(0.8,3.6)*k; TREES[kind].tips.push([x+Math.cos(a)*r,y+R(2.6,4.6)*k,z+Math.sin(a)*r]); } return; }
   const sp=SP[kind], st=TREES[kind], bc=pickA(BARKC[kind]);
   const y0=H(x,z)-0.12, b0=new V3(x,y0,z);
   const th=R(...sp.trunk)*s, r0=R(...sp.r)*s, lean=R(0,6.28), lk=R(0,sp.column?0.03:0.1);
@@ -1164,6 +1157,20 @@ function buildCanopy(kind){
 }
 for(const k in SP) buildCanopy(k);
 makeInst(flareGeo,M.fbark,FLARES);
+const MAPLE={}, mapleLeaves=[]; let mapleKey='', mapleLeafMat;
+MODEL.momiji.scene.traverse(o=>{ if(!o.isMesh) return; const k=((o.name+' '+o.parent.name).match(/momiji(\d_(?:near|far))/)||[])[1]; if(!k) return;
+  const leaf=o.material.name==='leaves', m=o.material; if(!m.userData.ready){ m.userData.ready=1;
+    if(leaf){ mapleLeafMat=m; Object.assign(m,{transparent:false,depthWrite:true,alphaTest:0.38,side:THREE.DoubleSide});
+      patchMat(m,{sway:'0.04',snow:[0.5,0.9,0.5],emissive:'totalEmissiveRadiance+=diffuseColor.rgb*0.14*(1.0-0.85*uNight);'});
+      const f=m.onBeforeCompile; m.onBeforeCompile=sh=>{ f(sh); sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); }; }   // both sides of a spray are lit alike
+    else patchMat(m,{snow:[0.5,0.9,0.7]}); }
+  const im=new THREE.InstancedMesh(o.geometry,m,MAPLES.length); im.setColorAt(0,_c.set('#ffffff')); im.castShadow=im.receiveShadow=true; im.frustumCulled=false; im.userData.leaf=leaf; scene.add(im); (MAPLE[k]??=[]).push(im); if(leaf) mapleLeaves.push(im); });
+// sorts the maples into near and far ones; runs again when one changes sides, or for a new season
+function placeMaples(force){ const cp=camera.position, lim=(quality==='high'?34:20)**2, near=MAPLES.map(t=>(t.x-cp.x)**2+(t.y+2-cp.y)**2+(t.z-cp.z)**2<lim), key=near.map(Number).join('');
+  if(key===mapleKey&&!force) return; mapleKey=key; const S=SEASONS[seasonIdx], bare=S.key==='winter', n=new Map();
+  MAPLES.forEach((t,i)=>{ for(const im of MAPLE[t.v+(near[i]?'_near':'_far')]){ if(im.userData.leaf&&bare) continue; const q=n.get(im)||0; n.set(im,q+1); im.setMatrixAt(q,t.m);
+    im.setColorAt(q,im.userData.leaf?_c.set((pal=>pal[Math.floor(t.k*pal.length)])(t.kind==='sakura'?S.sakura:S.maple)).offsetHSL((t.k2-0.5)*0.03,0,(t.k2-0.5)*0.06):_c.set('#ffffff')); } });
+  for(const k in MAPLE) for(const im of MAPLE[k]){ im.count=n.get(im)||0; im.instanceMatrix.needsUpdate=im.instanceColor.needsUpdate=true; } renderer.shadowMap.needsUpdate=true; }
 flushForestBranches();
 const shrubGeo=new THREE.IcosahedronGeometry(1,2); { const p=shrubGeo.attributes.position; for(let i=0;i<p.count;i++){ _v.fromBufferAttribute(p,i); const n=1+0.08*Math.sin(_v.x*9+_v.z*7)+0.06*Math.sin(_v.y*11+_v.x*5); p.setXYZ(i,_v.x*n,_v.y*n,_v.z*n);} shrubGeo.computeVertexNormals(); sphereNormals(shrubGeo); }
 function personGeo(seated){
@@ -1221,7 +1228,7 @@ const OTOWA_MSG=['你接了左边这股水。寺里说三股水同源，祈的�
 function drinkOtowa(){ const i=Math.floor(Math.random()*3); flyTo({p:[OTOWA.x+(i-1)*1.9+0.9,OTOWA.y+2.1,OTOWA.z-0.1],t:[OTOWA.x+(i-1)*1.9,OTOWA.y+2.0,OTOWA.z+1.9]}); toast(OTOWA_MSG[i]); bell(0.12); }
 
 /* ---- night: warm lights at the gate, on the stage and on 産寧坂; the blue beam of the evening opening ---- */
-const NLIGHTS=[[-12,6,0],[183,16.5,41],[-154,-7,-28]].map(([x,y,z])=>{ const l=new THREE.PointLight('#ffd49a',0,40,2); l.position.set(x,y,z); scene.add(l); return l; });
+const NLIGHTS=[[-12,6,0],[183,16.5,41],[-154,-7,-28],[174,1.6,53],[192,1.6,53]].map(([x,y,z])=>{ const l=new THREE.PointLight('#ffd49a',0,40,2); l.position.set(x,y,z); scene.add(l); return l; });
 const beamMat=new THREE.MeshBasicMaterial({color:'#6fb0ff',transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide});
 { const g=new THREE.CylinderGeometry(9,1.2,2600,12,1,true); g.translate(0,1300,0); const b=new THREE.Mesh(g,beamMat); b.position.set(64,16,34); b.quaternion.setFromUnitVectors(new V3(0,1,0),new V3(-0.93,0.2,-0.3).normalize()); b.frustumCulled=false; scene.add(b); }
 
@@ -1369,24 +1376,13 @@ controls.addEventListener('start',()=>{ controls.autoRotate=false; if(playing&&!
 
 /* ---------------- third-person walking: a visible traveller with the camera following behind.
    W/S or up/down = forward/back, A/D or left/right = turn, Q/E = sidestep, Shift = run, Space = jump ---------------- */
-const WK={keys:new Set(),on:false,told:false,run:false,jumpQ:false,x:0,y:0,z:0,vy:0,yaw:0,air:false,ph:0,sw:0,camY:0,d:new V3(),tp:new V3(),pull:false};
-const AV=new THREE.Group(); AV.visible=false; scene.add(AV);
-{ const mk=(g,c,r=0.8)=>{ const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c,roughness:r})); m.castShadow=false; return m; };
-  const limb=(w,h,dp,c,px,py)=>{ const pv=new THREE.Group(); pv.position.set(px,py,0); const m=mk(new THREE.BoxGeometry(w,h,dp),c); m.position.y=-h/2; pv.add(m); AV.add(pv); return pv; };
-  WK.legL=limb(0.14,0.5,0.16,'#2f3a52',-0.095,0.88); WK.legR=limb(0.14,0.5,0.16,'#2f3a52',0.095,0.88);
-  for(const L of [WK.legL,WK.legR]){ const k=new THREE.Group(); k.position.y=-0.46; const sh=mk(new THREE.BoxGeometry(0.125,0.42,0.14),'#2a3348'); sh.position.y=-0.2; k.add(sh);
-    const ft=mk(new THREE.BoxGeometry(0.13,0.08,0.26),'#e9e4d8'); ft.position.set(0,-0.38,0.05); k.add(ft); L.add(k); L.knee=k; }
-  const body=new THREE.Group(); AV.add(body); WK.body=body;
-  const torso=mk(new THREE.BoxGeometry(0.38,0.58,0.23),'#c8402e'); torso.position.y=1.16; body.add(torso);
-  const hem=mk(new THREE.BoxGeometry(0.39,0.1,0.24),'#a83424'); hem.position.y=0.9; body.add(hem);
-  const pack=mk(new THREE.BoxGeometry(0.3,0.4,0.15),'#3d4a3a'); pack.position.set(0,1.18,-0.18); body.add(pack);
-  const neck=mk(new THREE.CylinderGeometry(0.05,0.055,0.08,8),'#e0b894'); neck.position.y=1.48; body.add(neck);
-  const head=mk(new THREE.SphereGeometry(0.118,14,10),'#e2ba96',0.7); head.scale.set(1,1.12,1); head.position.y=1.62; body.add(head);
-  const hair=mk(new THREE.SphereGeometry(0.128,14,8,0,PI*2,0,PI*0.56),'#17120f',0.9); hair.position.set(0,1.635,-0.014); body.add(hair);
-  const brim=mk(new THREE.CylinderGeometry(0.2,0.21,0.02,18),'#d8c9a0'); brim.position.y=1.7; body.add(brim);
-  const crown=mk(new THREE.CylinderGeometry(0.11,0.125,0.09,14),'#d8c9a0'); crown.position.y=1.75; body.add(crown);
-  WK.armL=limb(0.1,0.56,0.11,'#b83a2a',-0.245,1.42); WK.armR=limb(0.1,0.56,0.11,'#b83a2a',0.245,1.42); body.add(WK.armL,WK.armR);
-  for(const A of [WK.armL,WK.armR]){ const h=mk(new THREE.BoxGeometry(0.085,0.1,0.09),'#e0b894'); h.position.y=-0.6; A.add(h); }
+const WK={keys:new Set(),on:false,told:false,run:false,jumpQ:false,x:0,y:0,z:0,vy:0,yaw:0,air:false,ph:0,sw:0,v:0,camY:0,d:new V3(),tp:new V3(),pull:false};
+const AV=MODEL.traveller.scene; AV.visible=false; scene.add(AV);
+AV.traverse(o=>{ if(o.isMesh){ o.receiveShadow=true; o.frustumCulled=false; } });
+const avMix=new THREE.AnimationMixer(AV), AVA=Object.fromEntries(MODEL.traveller.animations.map(a=>[a.name,avMix.clipAction(a)]));
+for(const k in AVA) AVA[k].play().setEffectiveWeight(k==='idle'?1:0);
+AVA.walk.timeScale=AVA.run.timeScale=0;       // these two share one step phase (WK.ph), so they can be blended
+{
   // soft round shadow that stays on the ground under the traveller (also shows the height of a jump)
   const bg=new THREE.CircleGeometry(0.42,20); bg.rotateX(-PI/2);
   WK.blob=new THREE.Mesh(bg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,uniforms:{uA:{value:0.45}},
@@ -1422,10 +1418,15 @@ function walkCam(){
     WK.tp.copy(cp); cp.lerpVectors(tg,cp,lo); WK.pull=true; }
   AV.visible=cp.distanceToSquared(tg)>1.2;                                           // zoomed right in = first-person view
 }
+// blends idle, walk, run and jump by the speed over the ground
+function walkPose(dt){ const v=Math.abs(WK.v), wr=sm(2.1,3.2,v), ww=Math.min(1,v)*(1-wr), want=WK.air?{jump:1}:{run:wr,walk:ww,idle:1-wr-ww};
+  WK.ph=(WK.ph+WK.v*dt/(wr>0.5?2.5+Math.max(0,v-3.4)*0.35:1.45)+1)%1; for(const k of ['walk','run']) AVA[k].time=WK.ph*AVA[k].getClip().duration;
+  for(const k in AVA){ const w=AVA[k].getEffectiveWeight(); AVA[k].setEffectiveWeight(w+((want[k]||0)-w)*Math.min(1,dt*10)); } avMix.update(dt); }
+const walkHit=(x,z,y)=>SOLID.some(c=>x>c[0]-0.28&&x<c[1]+0.28&&z>c[2]-0.28&&z<c[3]+0.28&&y+1.8>c[4]&&y+0.3<c[5]);
 function walkStep(dt){
   if(WK.pull){ camera.position.copy(WK.tp); WK.pull=false; }
   const K=WK.keys;
-  if(!K.size&&!WK.jumpQ&&!(WK.on&&(WK.air||Math.abs(WK.sw)>0.01))){ WK.jumpQ=false; return; }
+  if(!K.size&&!WK.jumpQ&&!(WK.on&&(WK.air||Math.abs(WK.sw)>0.01))){ WK.jumpQ=false; WK.v=0; return; }
   if(fly){ fly=null; controls.enabled=true; }
   if(playing) setPlaying(false);
   controls.autoRotate=false;
@@ -1438,9 +1439,10 @@ function walkStep(dt){
   const sp=(WK.run?8.5:3.4)*(f<0?0.6:1)*dt, fx=Math.sin(WK.yaw), fz=Math.cos(WK.yaw);
   let nx=WK.x+(fx*f-fz*sd)*sp, nz=WK.z+(fz*f+fx*sd)*sp;
   nx=Math.max(GX0+4,Math.min(GX0+GNX-5,nx)); nz=Math.max(GZ0+4,Math.min(GZ0+GNZ-5,nz));
-  const g0=walkGround(WK.x,WK.z,WK.y), g1=walkGround(nx,nz,WK.y);
+  const g0=walkGround(WK.x,WK.z,WK.y);
   // retaining walls and terrace edges stop you; steps and slopes do not; a jump clears anything lower than the feet
-  if(g1-WK.y<=(WK.air?0.15:1.1)&&g0-g1<=3){ WK.x=nx; WK.z=nz; }
+  const inside=walkHit(WK.x,WK.z,WK.y), free=(x,z)=>{ const a=walkGround(x,z,WK.y); return a-WK.y<=(WK.air?0.15:1.1)&&g0-a<=3&&(inside||!walkHit(x,z,WK.y)); };   // already inside something (landed on a rock): let them out
+  if(free(nx,nz)){ WK.x=nx; WK.z=nz; } else if(free(nx,WK.z)) WK.x=nx; else if(free(WK.x,nz)) WK.z=nz;      // slide along what is in the way
   const g=walkGround(WK.x,WK.z,WK.y);
   if(WK.jumpQ&&!WK.air){ WK.air=true; WK.vy=5.6; }
   WK.jumpQ=false;
@@ -1449,13 +1451,8 @@ function walkStep(dt){
   else WK.y+=(g-WK.y)*Math.min(1,dt*14);
   // pose
   const moving=(f||sd)&&(WK.x!==x0||WK.z!==z0);
-  if(moving) WK.ph+=Math.hypot(WK.x-x0,WK.z-z0)*(WK.run?1.9:2.9);
   WK.sw+=((moving?1:0)-WK.sw)*Math.min(1,dt*9); if(!moving&&WK.sw<0.01) WK.sw=0;
-  const sn=Math.sin(WK.ph)*WK.sw, amp=WK.run?0.95:0.62, up=WK.air?1:0;
-  WK.legL.rotation.x=-sn*amp-up*0.5; WK.legR.rotation.x=sn*amp-up*0.15;
-  WK.legL.knee.rotation.x=Math.max(0,sn)*amp*1.1+up*1.0; WK.legR.knee.rotation.x=Math.max(0,-sn)*amp*1.1+up*0.5;
-  WK.armL.rotation.x=sn*amp*0.8-up*0.9; WK.armR.rotation.x=-sn*amp*0.8-up*0.9; WK.armL.rotation.z=-0.06-up*0.1; WK.armR.rotation.z=0.06+up*0.1;
-  WK.body.rotation.x=(WK.run?0.14:0.05)*WK.sw*(f<0?-0.5:1); WK.body.position.y=Math.abs(Math.cos(WK.ph))*0.035*WK.sw;
+  WK.v=moving?Math.hypot(WK.x-x0,WK.z-z0)/dt*(f<0?-1:1):0;
   AV.position.set(WK.x,WK.y+0.02,WK.z); AV.rotation.y=WK.yaw+(sd&&!f?sd*-0.5:0);
   WK.blob.position.set(WK.x,g+0.04,WK.z); const bs=1/(1+(WK.y-g)*0.5); WK.blob.scale.setScalar(bs); WK.blob.material.uniforms.uA.value=0.5*bs;
   // the camera keeps its place relative to the traveller: it moves with them and swings round as they turn
@@ -1467,13 +1464,13 @@ function walkStep(dt){
 
 /* ---------------- seasons & time ---------------- */
 const SEASONS=[
-  {key:'spring',name:'春·樱花',momiji:['#8fc04c','#9cc856','#a6cc60','#b4c858'],sakura:['#f6c8d4','#f2b6c6','#fadce4','#eeaabd','#f8d6de'],kusu:['#a6be6a','#8eb05c','#b4b468'],shii:['#3f5f2e','#4a6a34','#365428'],sugi:['#2f4f2c','#365630','#2a4628'],
+  {key:'spring',maple:['#a4cc4c','#b4d458','#98c244','#c2d662'],name:'春·樱花',momiji:['#8fc04c','#9cc856','#a6cc60','#b4c858'],sakura:['#f6c8d4','#f2b6c6','#fadce4','#eeaabd','#f8d6de'],kusu:['#a6be6a','#8eb05c','#b4b468'],shii:['#3f5f2e','#4a6a34','#365428'],sugi:['#2f4f2c','#365630','#2a4628'],
    hedge:['#5a8a34','#6a9a3c','#d86a8a','#4f7a2e','#e890a8'],grass:'#7c9c46',litter:'#6a5638',fall:['#f8d0da','#f4c0cc','#fce4ea'],fallN:300,fallKind:'sakura'},
-  {key:'summer',name:'夏·青枫',momiji:['#5a9a30','#66a638','#4f8c2a','#72ae40'],sakura:['#3f6a2a','#4a7430','#365e26'],kusu:['#4f7f2a','#5a8a30','#467628'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
+  {key:'summer',maple:['#62a436','#70b03e','#56942e','#7cba46'],name:'夏·青枫',momiji:['#5a9a30','#66a638','#4f8c2a','#72ae40'],sakura:['#3f6a2a','#4a7430','#365e26'],kusu:['#4f7f2a','#5a8a30','#467628'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
    hedge:['#3a5e26','#44682e','#33521f'],grass:'#5f8434',litter:'#5a4a32',fall:['#5a8a30'],fallN:0},
-  {key:'autumn',name:'秋·红叶',momiji:['#c8301e','#d84a24','#b8261c','#e06a2a','#a82018','#e89030','#cc3a20'],sakura:['#c8502a','#d87a30','#b84428','#e09a40'],kusu:['#4f7a32','#5a8434','#466e2c'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
+  {key:'autumn',maple:['#e05a2c','#ea7430','#d24e2a','#f09a3c','#c2482a','#f2b650','#e4642e'],name:'秋·红叶',momiji:['#c8301e','#d84a24','#b8261c','#e06a2a','#a82018','#e89030','#cc3a20'],sakura:['#c8502a','#d87a30','#b84428','#e09a40'],kusu:['#4f7a32','#5a8434','#466e2c'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
    hedge:['#3e5e2a','#466830','#8a4a2a'],grass:'#7e8442',litter:'#7a4a2a',fall:['#d84a24','#c8301e','#e89030','#e06a2a','#b8261c'],fallN:380,fallKind:'momiji'},
-  {key:'winter',name:'冬雪',momiji:['#6a5a4a'],sakura:['#6a5a4a'],kusu:['#46682e','#40602a','#4c7032'],shii:['#2a4224','#2f4a26'],sugi:['#223c26','#27452a'],
+  {key:'winter',maple:['#6a5a4a'],name:'冬雪',momiji:['#6a5a4a'],sakura:['#6a5a4a'],kusu:['#46682e','#40602a','#4c7032'],shii:['#2a4224','#2f4a26'],sugi:['#223c26','#27452a'],
    hedge:['#2c4a24','#34502a'],grass:'#7a7a5a',litter:'#6a5440',fall:['#ffffff'],fallN:0},
 ];
 let seasonIdx=2;
@@ -1483,6 +1480,7 @@ function applySeason(){
     recolor(F.blob,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.75)); recolor(F.far,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.7+0.25*b.k)); if(F.hero) recolor(F.hero,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.75));
     recolor(F.cards,(c)=>{ _c.set(pal[Math.floor((c.k*0.7+c.k2*0.3)*pal.length)%pal.length]); _c.offsetHSL((c.k2-0.5)*0.04,0,(c.k2-0.5)*0.08); return _c; });
     const decid=!SP[kind].ever; setChunkVisible(F.blob,!(winter&&decid)); setChunkVisible(F.far,!(winter&&decid)); setChunkVisible(F.cards,!(winter&&decid)); }
+  placeMaples(true);
   for(let i=0;i<hedgeMesh.count;i++) hedgeMesh.setColorAt(i,_c.set(S.hedge[i%S.hedge.length])); hedgeMesh.instanceColor.needsUpdate=true;
   U_GRASS.value.set(S.grass); U_LITTER.value.set(S.litter);
   falls.forEach((l,i)=>{ fallMesh.setColorAt(i,_c.set(S.fall[i%S.fall.length])); l.on=i<S.fallN; spawnFall(l,true); }); if(fallMesh.instanceColor) fallMesh.instanceColor.needsUpdate=true;
@@ -1507,7 +1505,7 @@ function applyTime(){
   bakeEnv(); renderer.toneMappingExposure=night?1.25:dusk?1.1:(winter?0.9:1.0);
   U.uDusk.value=dusk?1:0; U.uNight.value=night?1:0;
   M.lampGlow.emissiveIntensity=night?3.2:dusk?1.4:0; M.shopIn.emissiveIntensity=night?0.55:dusk?0.25:0; beamMat.opacity=night?0.16:0;
-  NLIGHTS.forEach(l=>l.intensity=night?90:dusk?25:0);
+  NLIGHTS.forEach((l,i)=>l.intensity=(night?90:dusk?25:0)*(i>2?3:1));   // the last two light the stage from below
   renderer.shadowMap.needsUpdate=true;
   $('#bTime').textContent='时间：'+TIMES[timeIdx];
 }
@@ -1561,6 +1559,7 @@ function buildComposer(){
   gtao.updateGtaoMaterial({radius:1.1,distanceExponent:1.2,thickness:1.4,scale:1.15,samples:12});
   gtao.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:5,rings:2,samples:12});
   gtao.blendIntensity=0.8;
+  { const hide=gtao.overrideVisibility.bind(gtao); gtao.overrideVisibility=()=>{ hide(); for(const im of mapleLeaves) im.visible=false; }; }   // the AO pass knows no alpha: a card would count as a solid square
   composer.addPass(gtao);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.25,0.5,0.95));
   composer.addPass(new OutputPass());
@@ -1576,7 +1575,7 @@ function setQuality(q){
 }
 // distance LOD for the leaf cards and twigs: far chunks draw a shuffled subset (re-evaluated only after the camera moves 8 m)
 const LODP=new THREE.Vector3(1e9,0,0);
-function applyLod(){ const cp=camera.position; if(LODP.distanceToSquared(cp)<64) return; LODP.copy(cp); let ch_=false;
+function applyLod(){ const cp=camera.position; if(LODP.distanceToSquared(cp)<64) return; LODP.copy(cp); placeMaples(); let ch_=false;
   for(const ch of CHUNKED){ if(ch.lod>=1) continue; const qk=quality==='high'?1:ch.lod;
     for(const im of ch.list){ const c=im.userData.c, d=Math.hypot(c[0]-cp.x,c[1]-cp.y,c[2]-cp.z), dk=d<220?1:Math.max(0.15,1-(d-220)/420);
       const n=Math.max(1,Math.floor(im.userData.full*qk*dk)); if(im.count!==n){ im.count=n; ch_=true; } } }
@@ -1621,7 +1620,7 @@ function frame(){
     else controls.target.lerpVectors(fly.ground?controls.target:fly.t0,fly.t1,fly.ground?Math.min(1,dt*4+sm(0.85,1,k)):e);
     if(k>=1){ controls.target.copy(fly.t1); fly=null; controls.enabled=true; if(playing) scheduleNext(); }
   }
-  walkStep(dt);
+  walkStep(dt); if(WK.on) walkPose(dt);
   controls.update(); walkCam(); applyLod();
   const gh=H(camera.position.x,camera.position.z)+0.4; if(camera.position.y<gh) camera.position.y=gh;
   camera.updateMatrixWorld();
