@@ -163,7 +163,7 @@ const sm=(a,b,x)=>{let t=(x-a)/(b-a);t=t<0?0:t>1?1:t;return t*t*(3-2*t);};
 const MODEL={}, SITE={};
 try{
   const gl=new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/'));
-  await Promise.all([...['butai','precinct','town','momiji','traveller','visitors'].map(async n=>{ MODEL[n]=await gl.loadAsync(`models/${n}.glb`); }),
+  await Promise.all([...['butai','precinct','town','trees','traveller','visitors'].map(async n=>{ MODEL[n]=await gl.loadAsync(`models/${n}.glb`); }),
     ...['butai','precinct'].map(async n=>{ const r=await fetch(`models/${n}.json`); if(!r.ok) throw new Error(n+'.json '+r.status); SITE[n]=await r.json(); })]);
 }catch(e){ $('#loading').textContent='模型载入失败，请检查网络后刷新页面。'; throw e; }
 
@@ -268,7 +268,6 @@ function H(x,z){
 function pavedD(x,z){ let d=1e9; for(const p of ALLP){ pathNear(p.P,x,z,_pn); const q=_pn.d-p.w; if(q<d) d=q; } return d; }
 function streetD(x,z){ let d=1e9; for(const k in ST){ const p=ST[k]; pathNear(p.P,x,z,_pn); const q=_pn.d-p.w; if(q<d) d=q; } return d; }
 function inPad(x,z,pad=0){ for(let i=0;i<13;i++) if(padD(PADS[i],x,z)<=pad) return true; return false; }
-const STAGE={x0:171,x1:195,z0:34,z1:47};
 /* ---------------- materials ---------------- */
 const std=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:0.85,metalness:0},o));
 const M={
@@ -282,8 +281,7 @@ const M={
   concrete:std('#b4b0a6',{roughness:.92}), asphalt:std('#46474a',{roughness:.9}), curb:std('#a19e96',{roughness:.9}),
   plywood:std('#ffffff',{roughness:.85}), bark:std('#4a3b30',{roughness:1}), pineBark:std('#5a4334',{roughness:1}),
   clockFace:std('#f4f0e2',{roughness:.5,emissive:new THREE.Color('#fff2cc'),emissiveIntensity:0}),
-  lampGlow:std('#fff4dc',{emissive:new THREE.Color('#ffd79a'),emissiveIntensity:0}),
-  hedge:std('#ffffff',{roughness:.85}), pedestal:std('#8f8a80',{roughness:.9}),
+  lampGlow:std('#fff4dc',{emissive:new THREE.Color('#ffd79a'),emissiveIntensity:0}), pedestal:std('#8f8a80',{roughness:.9}),
   bus:std('#2f7a52',{roughness:.45,metalness:.2}), busTop:std('#e8e2cc',{roughness:.5}),
 };
 const NOISE_GLSL=`
@@ -338,13 +336,6 @@ const bumpH=(hexpr,k)=>`{ vec3 bp=-vViewPosition; vec3 dpx=dFdx(bp), dpy=dFdy(bp
   float bhx=dFdx(bh), bhy=dFdy(bh); vec3 r1=cross(dpy,normal), r2=cross(normal,dpx); float det=dot(dpx,r1);
   vec3 gr=sign(det)*(bhx*r1+bhy*r2); normal=normalize(abs(det)*normal-gr); }`;
 const FU='(abs(vWN.x)>abs(vWN.z)?vW.z:vW.x)';   // horizontal coordinate along a wall
-function leafy(mat,freq,amt,ca,trans=0.12,snow){
-  return patchMat(mat,{snow,
-    color:`float ln=fbm(vW*${freq.toFixed(2)}); diffuseColor.rgb*=(1.0-${ca.toFixed(2)})+${(ca*2).toFixed(2)}*ln;
-           diffuseColor.rgb*=mix(0.55,1.05,smoothstep(-0.5,0.7,vWN.y));`,
-    normal:bumpGLSL(freq*2.3,amt),
-    emissive:`totalEmissiveRadiance+=diffuseColor.rgb*${trans.toFixed(2)}*(1.0-gSnowAmt);`});
-}
 function woodGrain(mat,amp){ return patchMat(mat,{color:`diffuseColor.rgb*=1.0-${amp.toFixed(2)}+${(amp*2).toFixed(2)}*fbm(vec3(vW.x*1.5,vW.y*9.0,vW.z*1.5)+vec3(vW.z*3.0,0.,vW.x*3.0));`,snow:[0.7,0.95,0.9]}); }
 for(const k of ['woodDark','woodMid','woodLight','bark']) woodGrain(M[k],k==='bark'?0.3:0.15);
 patchMat(M.pineBark,{color:`vec2 pq=vec2(atan(vWN.z,vWN.x)*1.2,vW.y*2.4); float pl=vnoise(vec3(pq*3.0,1.0)); diffuseColor.rgb*=0.55+0.6*smoothstep(0.25,0.6,pl);`,normal:bumpGLSL(5.0,0.8),snow:[0.6,0.9,0.8]});
@@ -395,7 +386,6 @@ patchMat(M.plywood,{noSnow:true,color:`vec2 q=vec2(${FU},vW.y); vec2 cq=q/0.42; 
   diffuseColor.rgb=mix(diffuseColor.rgb*(0.92+0.1*vnoise(vW*20.0)),ink,stroke*step(0.12,lum*0.0+1.0));`});
 patchMat(M.clockFace,{noSnow:true,emissive:`totalEmissiveRadiance*=1.0;`});
 patchMat(M.asphalt,{color:`diffuseColor.rgb*=0.85+0.3*vnoise(vW*30.0)*vnoise(vW*7.0)+0.1*fbm(vW*0.3);`});
-leafy(M.hedge,3.5,1.2,0.3,0.06,[0.3,0.7,1.0]);
 patchMat(M.bronze,{color:`diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.3,0.5,0.42),smoothstep(0.45,0.75,fbm(vW*4.0))*0.5);`});
 // campus building fronts: procedural window grid (glass reflects the sky; some windows light up at dusk / night)
 function facadeMat(col,o={}){
@@ -597,7 +587,7 @@ stairs(-13,0,0,-1,0,4.2,6.5); stairs(12,0,4.2,24,0,8,4.6); stairs(40,2,8,48,4,10
 stairs(6,24,3.4,19,24,10.5,2.8); stairs(200,-1,13,202,-9,18,2.2); stairs(221,99,2.3,233,82,13,1.8);
 
 /* ---------------- helpers shared by the buildings ---------------- */
-const clickables=[], HEDGES=[], BLD=[];
+const clickables=[], BLD=[];
 function tag(obj,hs){ obj.traverse(o=>{o.userData.hs=hs;}); clickables.push(obj); return obj; }
 function proxy(hs,x0,x1,y0,y1,z0,z1){ const m=new THREE.Mesh(G.box,new THREE.MeshBasicMaterial({visible:false})); m.scale.set(Math.abs(x1-x0),y1-y0,Math.abs(z1-z0)); m.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2); m.userData.hs=hs; scene.add(m); clickables.push(m); return m; }
 /* ---------------- materials of the models: shared by name, the first file that has a texture provides it ---------------- */
@@ -610,16 +600,18 @@ function adopt(root){ root.traverse(o=>{ if(!o.isMesh) return; o.castShadow=o.re
   o.material=SHARED[m.name]; }); return root; }
 for(const n of ['butai','precinct','town']) adopt(MODEL[n].scene);
 const SOLID=[...SITE.butai.colliders,...SITE.precinct.colliders];      // what the traveller cannot walk through: [x0,x1,z0,z1,y0,y1]
-/* near and far version of many equal models, instanced. items: {v,x,y,z,m} */
+/* near, far and (trees only) hill version of many equal models, instanced. items: {v,x,y,z,m} */
 const LODS=[];
-function lodSet(model,prefix,items,lim,color){ const parts={}, re=new RegExp(prefix+'(\\d+_(?:near|far))');
+function lodSet(model,prefix,items,lim,color){ const parts={}, re=new RegExp(prefix+'(\\d+_(?:near|far|hill))');
   model.scene.traverse(o=>{ if(!o.isMesh) return; const k=((o.name+' '+o.parent.name).match(re)||[])[1]; if(!k) return;
     const im=new THREE.InstancedMesh(o.geometry,o.material,Math.max(1,items.length)); im.setColorAt(0,_c.set('#ffffff')); im.castShadow=im.receiveShadow=true; im.frustumCulled=false; scene.add(im); (parts[k]??=[]).push(im); });
   const set={parts,items,lim,color,key:null}; LODS.push(set); return set; }
-// sorts the items into near and far; redone when one changes sides, or for a new season. color(im,item) sets _c, or returns false to leave the part out
-function placeLods(force){ const cp=camera.position; for(const L of LODS){ const d2=(quality==='high'?L.lim:L.lim*0.6)**2, near=L.items.map(t=>(t.x-cp.x)**2+(t.y+2-cp.y)**2+(t.z-cp.z)**2<d2), key=near.map(Number).join('');
+const HILL_D=95;
+// sorts the items by distance; redone when one changes sides, or for a new season. color(im,item) sets _c, or returns false to leave the part out
+function placeLods(force){ const cp=camera.position; for(const L of LODS){ const q_=quality==='high'?1:0.6, a2=(L.lim*q_)**2, b2=L.parts['1_hill']?(HILL_D*q_)**2:Infinity,
+    tier=L.items.map(t=>{ const d=(t.x-cp.x)**2+(t.y+2-cp.y)**2+(t.z-cp.z)**2; return d<a2?0:d<b2?1:2; }), key=tier.join('');
   if(key===L.key&&!force) continue; L.key=key; const n=new Map();
-  L.items.forEach((t,i)=>{ for(const im of L.parts[t.v+(near[i]?'_near':'_far')]){ if(L.color(im,t)===false) continue; const q=n.get(im)||0; n.set(im,q+1); im.setMatrixAt(q,t.m); im.setColorAt(q,_c); } });
+  L.items.forEach((t,i)=>{ for(const im of L.parts[t.v+['_near','_far','_hill'][tier[i]]]){ if(L.color(im,t)===false) continue; const q=n.get(im)||0; n.set(im,q+1); im.setMatrixAt(q,t.m); im.setColorAt(q,_c); } });
   for(const k in L.parts) for(const im of L.parts[k]){ im.count=n.get(im)||0; im.instanceMatrix.needsUpdate=im.instanceColor.needsUpdate=true; } renderer.shadowMap.needsUpdate=true; } }
 
 /* ================= the buildings of the precinct (blender/precinct.py) ================= */
@@ -786,103 +778,15 @@ const OVERVIEW={name:'清水寺与门前坂道',jp:'音羽山 清水寺 · 二�
   <p style="font-size:12px;color:#7a6f63">注：各堂的位置和参观顺序依据清水寺官网的境内图复原；建筑细节有简化，三条坂道的长度做了压缩，沿街店铺为示意。西面远处的白塔是京都塔，坂道尽头的五重塔是八坂塔（法观寺）。</p>`};
 const VIEWLANES=HS.map(h=>[h.view.p[0],h.view.p[2],h.view.t[0],h.view.t[2]]).concat([[221.3,52.5,186,40],[164,161,180,48],[150,96,183,44],[-207,-134.5,-300,-118]]);
 
-/* ================= TREES (system shared with the other scenes) ================= */
-function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(rand()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
-const CHUNKED=[];
-function makeChunks(geo,mat,items,o={}){
-  const band=o.band??80, groups={}; items.forEach((it,i)=>{ const k=Math.floor(it.p[2]/band)+'_'+Math.floor(it.p[0]/(o.bandX??120)); (groups[k]??=[]).push(i); });
-  const list=[]; for(const k in groups){ const idx=shuffle(groups[k]); const im=makeInst(geo,mat,idx.map(i=>items[i]),o.shadow??true); im.userData.idx=idx; im.userData.full=idx.length;
-    const c=[0,0,0]; for(const i of idx){ const p=items[i].p; c[0]+=p[0]; c[1]+=p[1]; c[2]+=p[2]; } im.userData.c=c.map(v=>v/idx.length); list.push(im); }
-  const ch={list,items,lod:o.lod??1}; CHUNKED.push(ch); return ch;
-}
-function recolor(ch,fn){ for(const im of ch.list){ im.userData.idx.forEach((ii,j)=>im.setColorAt(j,fn(ch.items[ii],ii))); if(im.instanceColor) im.instanceColor.needsUpdate=true; } }
-function setChunkVisible(ch,v){ for(const im of ch.list) im.visible=v; }
-M.fbark=std('#ffffff',{roughness:1});
-patchMat(M.fbark,{snow:[0.75,0.95,0.7],
-  color:`vec2 bq=vec2(atan(vWN.z,vWN.x)*2.0,vW.y*0.55); float fis=vnoise(vec3(bq.x*2.2,bq.y*1.2,vW.x*0.3+vW.z*0.3));
-    float fl=smoothstep(0.35,0.7,vnoise(vec3(bq*3.5,2.0)));
-    diffuseColor.rgb*=0.62+0.5*smoothstep(0.25,0.62,fis)+0.12*fl;
-    diffuseColor.rgb*=0.85+0.25*fbm(vW*1.4);
-    float moss=0.4*smoothstep(0.45,0.65,fbm(vW*1.9+3.0)+0.15);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.25,0.33,0.13)*(0.8+0.4*vnoise(vW*9.0)),clamp(moss,0.,0.7));`,
-  fHead:'float H0(){ return 0.0; }',
-  normal:bumpH('smoothstep(0.25,0.62,vnoise(vec3(atan(vWN.z,vWN.x)*4.4,vW.y*0.66,vW.x*0.3+vW.z*0.3)))*0.05+vnoise(vW*7.0)*0.012',1.0)});
-const FB=[];
-function fbranch(a,b,r,c,thin){ FB.push([a.clone(),b.clone(),r,c,thin]); }
-function flushForestBranches(){
-  const mkGeo=(rs,hs,open)=>{ const g=new THREE.CylinderGeometry(1,1,1,rs,hs,open); g.translate(0,0.5,0); const pp=g.attributes.position;
-    for(let i=0;i<pp.count;i++){ const y=pp.getY(i); pp.setX(i,pp.getX(i)*(1-0.3*y)); pp.setZ(i,pp.getZ(i)*(1-0.3*y)); } g.computeVertexNormals(); return g; };
-  const up=new V3(0,1,0), thick=[], thin=[];
-  for(const [a,b,r,c,tn] of FB){ const d=b.clone().sub(a), len=d.length(); if(len<1e-3) continue; _q.setFromUnitVectors(up,d.normalize()); _e.setFromQuaternion(_q);
-    (r>0.16&&!tn?thick:thin).push({p:[a.x,a.y,a.z],r:[_e.x,_e.y,_e.z],s:[r,len*1.03,r],c}); }
-  makeChunks(mkGeo(11,4,false),M.fbark,thick); makeChunks(mkGeo(5,1,true),M.fbark,thin,{lod:0.6});
-}
-const flareGeo=(()=>{ const pts=[]; for(let i=0;i<=10;i++){ const t=i/10; pts.push(new THREE.Vector2(1+1.9*Math.pow(1-t,3),t*2.4)); } const g=new THREE.LatheGeometry(pts,22); const p=g.attributes.position;
-  for(let i=0;i<p.count;i++){ const x=p.getX(i), y=p.getY(i), z=p.getZ(i), a=Math.atan2(z,x), k=1+0.35*Math.pow(Math.max(0,Math.sin(a*5+0.7)),2)*Math.pow(1-y/2.4,2); p.setX(i,x*k); p.setZ(i,z*k); p.setY(i,y-0.25); } g.computeVertexNormals(); return g; })();
-const FLARES=[];
-function withColor(g,k,kr=1){ const cnt=g.attributes.position.count, ca=new Float32Array(cnt*3); for(let j=0;j<cnt;j++){ ca[j*3]=k*kr; ca[j*3+1]=k; ca[j*3+2]=k*0.95; } g.setAttribute('color',new THREE.BufferAttribute(ca,3)); return g; }
-function leafCluster(leafGeo,n,spread,tilt,shade=0.25){
-  const parts=[]; const qq=new THREE.Quaternion(), ee=new THREE.Euler(), mm=new THREE.Matrix4();
-  for(let i=0;i<n;i++){
-    const g=leafGeo.clone(); const a=i/n*6.283+R(-0.3,0.3), r=R(0.25,1)*spread;
-    ee.set(-PI/2+R(-tilt,tilt),R(-0.4,0.4),a); qq.setFromEuler(ee);
-    mm.compose(new V3(Math.cos(a)*r,R(-0.03,0.05),Math.sin(a)*r),qq,new V3(1,1,1)); g.applyMatrix4(mm);
-    if(!g.attributes.color) withColor(g,1-shade+R(0,shade*1.6),R(0.95,1.08));
-    parts.push(g.index?g.toNonIndexed():g);
-  }
-  const out=mergeGeometries(parts); out.computeVertexNormals(); return out;
-}
-function canopyNormals(g,k=0.8){ const n=g.attributes.normal; for(let i=0;i<n.count;i++){ _v0.set(n.getX(i),Math.abs(n.getY(i))+k,n.getZ(i)).normalize(); n.setXYZ(i,_v0.x,_v0.y,_v0.z);} return g; }
+/* ================= TREES and clipped azaleas (blender/trees.py) ================= */
 function ovalLeafGeo(len,w){ const s=new THREE.Shape(); s.moveTo(0,0); s.bezierCurveTo(w,len*0.15,w*1.05,len*0.6,0,len); s.bezierCurveTo(-w*1.05,len*0.6,-w,len*0.15,0,0); return new THREE.ShapeGeometry(s,3); }
-function fanLeafGeo(r){ const s=new THREE.Shape(); s.moveTo(0,0); s.lineTo(-0.08*r,0.3*r); s.lineTo(-0.62*r,0.86*r); s.quadraticCurveTo(-0.3*r,1.1*r,-0.02*r,1.0*r); s.lineTo(0,0.88*r); s.lineTo(0.02*r,1.0*r); s.quadraticCurveTo(0.3*r,1.1*r,0.62*r,0.86*r); s.lineTo(0.08*r,0.3*r); s.lineTo(0,0); return new THREE.ShapeGeometry(s,4); }
-function spray(geo,n,spread){ const g=leafCluster(geo,n,spread,0.6,0.3); return canopyNormals(g,0.6); }
-const SP={
-  momiji:{trunk:[1.6,2.6],r:[0.15,0.25],limbs:[5,7],up:[0.3,0.72],len:[3.4,5.0],blob:[1.6,2.1],flat:0.5,leaf:spray(ovalLeafGeo(0.075,0.036),10,0.3)},
-  sakura:{trunk:[1.6,2.4],r:[0.24,0.38],limbs:[4,6],up:[0.25,0.6],len:[4.2,6.2],blob:[1.8,2.4],flat:0.56,leaf:spray(ovalLeafGeo(0.085,0.04),9,0.3)},
-  kusu:  {trunk:[2.4,3.6],r:[0.5,0.85],limbs:[6,8],up:[0.38,0.75],len:[6.5,9.5],blob:[2.6,3.3],flat:0.7,leaf:spray(ovalLeafGeo(0.11,0.045),8,0.34),ever:true},
-  shii:  {trunk:[2.2,4],r:[0.18,0.3],limbs:[3,5],up:[0.6,1.0],len:[2.6,4.2],blob:[1.6,2.3],flat:0.8,leaf:spray(ovalLeafGeo(0.1,0.045),7,0.3),ever:true},
-  sugi:  {trunk:[9,13],r:[0.28,0.4],limbs:[7,9],up:[0.05,0.4],len:[2.0,3.0],blob:[1.5,1.9],flat:1.25,leaf:spray(ovalLeafGeo(0.12,0.03),7,0.3),ever:true,column:true},
-};
-const TREES={}; for(const k in SP) TREES[k]={blobs:[],cards:[],tips:[]};
-const BARKC={momiji:['#6e665c','#7a7166','#645c54'],kusu:['#5f4a3a','#6a5444','#56443a'],shii:['#4e4a42','#5a554b'],sugi:['#6a4a3a','#5e4234','#74523e'],sakura:['#4a3832','#55403a','#4e3c36']};
-const BIG=[];
-// maples inside the precinct are the Blender model (near and far version, instanced); the ones on the far hills stay simple.
-// shortcut: the cherries borrow the maple model in their own colours, until they get a model with cherry leaves and blossom
-const MAPLES=[];
-function tree(kind,x,z,s,detail){
-  if((kind==='momiji'||kind==='sakura')&&detail!==-1){ const y=H(x,z)-0.05, k=s*R(0.95,1.12); MAPLES.push({kind,x,y,z,v:rand()<0.5?1:2,k:rand(),k2:rand(),m:new THREE.Matrix4().compose(new V3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),R(0,6.28)),new V3(k,k*R(0.95,1.12),k))});
-    SOLID.push([x-0.3,x+0.3,z-0.3,z+0.3,y-1,y+3]); for(let i=0;i<8;i++){ const a=R(0,6.28), r=R(0.8,3.6)*k; TREES[kind].tips.push([x+Math.cos(a)*r,y+R(2.6,4.6)*k,z+Math.sin(a)*r]); } return; }
-  const sp=SP[kind], st=TREES[kind], bc=pickA(BARKC[kind]);
-  const y0=H(x,z)-0.12, b0=new V3(x,y0,z);
-  const th=R(...sp.trunk)*s, r0=R(...sp.r)*s, lean=R(0,6.28), lk=R(0,sp.column?0.03:0.1);
-  const t1=b0.clone().add(new V3(Math.cos(lean)*lk*th*0.5,th*0.55,Math.sin(lean)*lk*th*0.5));
-  const t2=t1.clone().add(new V3(Math.cos(lean)*lk*th*0.45+R(-0.25,0.25),th*0.45,Math.sin(lean)*lk*th*0.45+R(-0.25,0.25)));
-  if(detail===-1){ fbranch(b0,t2,r0*0.9,bc,true); const c0=t2.clone().add(new V3(0,R(1.5,3)*s,0)), nb=sp.column?3:5; BIG.push({x,z,r:r0,kind,top:t2});
-    for(let i=0;i<nb;i++){ const br=R(...sp.blob)*s*(sp.column?1.5:2.1), a=i/nb*6.28; st.blobs.push({p:sp.column?[c0.x,t2.y-th*0.35+i*th*0.3,c0.z]:[c0.x+Math.cos(a)*br*0.7*(i?1:0),c0.y+R(-0.6,0.8)*s+(i?0:br*0.35),c0.z+Math.sin(a)*br*0.7*(i?1:0)],r:[0,R(0,6.28),0],s:sp.column?[br*(1.25-0.3*i),br*1.6,br*(1.25-0.3*i)]:[br*1.2,br*sp.flat*1.15,br*1.15],k:rand(),d:-1}); }
-    return; }
-  fbranch(b0,t1,r0,bc); fbranch(t1,t2,r0*0.82,bc);
-  if(kind!=='shii'&&!sp.column&&detail){ FLARES.push({p:[x,y0,z],r:[0,R(0,6.28),0],s:[r0,r0*R(0.8,1.15),r0],c:bc}); }
-  BIG.push({x,z,r:r0,kind,top:t2});
-  const nl=Math.round(R(...sp.limbs)), tips=[];
-  if(sp.column){ const top=t2.clone().add(new V3(R(-0.3,0.3),th*0.35,R(-0.3,0.3))); fbranch(t2,top,r0*0.55,bc); tips.push(top); }
-  for(let i=0;i<nl;i++){
-    const a=i/nl*6.28+R(-0.35,0.35), el=R(...sp.up), L=R(...sp.len)*s*(sp.column?(1.15-0.6*i/nl):1);
-    const base=sp.column?b0.clone().lerp(t2,0.45+0.55*i/nl).add(new V3(0,th*0.25*i/nl,0)):(kind==='keyaki')?t2.clone().add(new V3(R(-0.2,0.2),R(-0.6,0),R(-0.2,0.2))):t1.clone().lerp(t2,R(0.35,1));
-    const dv=new V3(Math.cos(a)*Math.cos(el),Math.sin(el),Math.sin(a)*Math.cos(el));
-    const mid=base.clone().addScaledVector(dv,L*0.52).add(new V3(R(-0.4,0.4),R(-0.2,0.4),R(-0.4,0.4)));
-    const dv2=dv.clone().add(new V3(0,kind==='keyaki'||sp.column?0.15:-0.12,0)).normalize();
-    const tip=mid.clone().addScaledVector(dv2,L*0.48);
-    fbranch(base,mid,r0*0.5,bc); fbranch(mid,tip,r0*0.34,bc);
-    tips.push(tip);
-    if(detail){ for(let j=0;j<3;j++){ const p=mid.clone().lerp(tip,R(0,0.8)); const d3=dv.clone().add(new V3(R(-0.7,0.7),R(0,0.6),R(-0.7,0.7))).normalize(); const q=p.clone().addScaledVector(d3,L*R(0.25,0.4)); fbranch(p,q,r0*0.15,bc); tips.push(q);
-        for(let k=0;k<2;k++) fbranch(q,q.clone().add(new V3(R(-1,1),R(0.2,0.9),R(-1,1)).multiplyScalar(s*1.1)),0.035*s,bc); } }
-  }
-  const c=new V3(); tips.forEach(t=>c.add(t)); c.multiplyScalar(1/tips.length);
-  const nb=detail?tips.length:Math.min(tips.length,8);
-  for(let i=0;i<nb;i++){ const t=tips[i], br=R(...sp.blob)*s*(detail?1:1.35); st.blobs.push({p:[t.x,t.y+R(0,0.5)*s,t.z],r:[R(0,0.5),R(0,6.28),R(0,0.5)],s:[br*R(1,1.25),br*sp.flat*R(0.9,1.15),br*R(0.9,1.1)],k:rand(),d:detail}); }
-  for(let i=0;i<(detail?3:2);i++){ const br=R(...sp.blob)*s*1.25; st.blobs.push({p:[c.x+R(-2,2)*s,c.y+R(0.3,1.4)*s,c.z+R(-2,2)*s],r:[0,R(0,6.28),0],s:[br*1.2,br*sp.flat,br*1.1],k:rand(),d:detail}); }
-  st.tips.push(...tips.map(t=>[t.x,t.y,t.z]));
-}
+const PLANTS={momiji:[],sakura:[],kusu:[],shii:[],sugi:[],tsutsuji:[]}, TRUNK={momiji:0.3,sakura:0.35,kusu:0.6,shii:0.3,sugi:0.38};
+const ALL_TIPS=[];      // where leaves and petals come loose: [x,y,z,kind]
+function put(kind,x,y,z,sx,sy){ PLANTS[kind].push({v:rand()<0.5?1:2,x,y,z,k:rand(),k2:rand(),m:new THREE.Matrix4().compose(new V3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),R(0,6.28)),new V3(sx,sy,sx))}); }
+// inside: in the precinct, where one can walk up to it
+function tree(kind,x,z,s,inside){ const y=H(x,z)-0.05, k=s*R(0.95,1.12); put(kind,x,y,z,k,k*R(0.93,1.12)); if(!inside) return;
+  const r=TRUNK[kind]*k; SOLID.push([x-r,x+r,z-r,z+r,y-1,y+3]);
+  if(kind==='momiji'||kind==='sakura') for(let i=0;i<8;i++){ const a=R(0,6.28), q=R(0.8,3.6)*k; ALL_TIPS.push([x+Math.cos(a)*q,y+R(2.6,4.6)*k,z+Math.sin(a)*q,kind]); } }
 const nearView=(x,z,r)=>VIEWLANES.some(([ax,az,bx_,bz])=>segDist(x,z,ax,az,bx_,bz)<r);
 const inBld=(x,z,p=0)=>BLD.some(([x0,x1,z0,z1])=>x>x0-p&&x<x1+p&&z>z0-p&&z<z1+p);
 const GRID=new Map(); const gk=(x,z)=>Math.floor(x/8)+','+Math.floor(z/8);
@@ -890,53 +794,33 @@ function spaced(x,z,d,k=1){ const cx=Math.floor(x/8), cz=Math.floor(z/8); for(le
 function claim(x,z,d){ const k=gk(x,z); if(!GRID.has(k)) GRID.set(k,[]); GRID.get(k).push([x,z,d]); }
 function freeSpot(x,z,pad=0){ return !inBld(x,z,2.5+pad)&&pavedD(x,z)>1.7+pad&&!nearView(x,z,11)&&!HS.some(h=>Math.hypot(x-h.view.p[0],z-h.view.p[2])<12)&&!(x<22&&Math.abs(z)<17)&&Math.hypot(x-14,z-70)>11&&Math.hypot(x-150,z+76)>9; }
 function plant(){
-  const nearStop=(x,z)=>HS.some(h=>Math.hypot(x-h.view.p[0],z-h.view.p[2])<55);
   // named trees: cherries on the plaza and by the 西門, maples round the stage and the 奥の院
   for(const [x,z,k,s] of [[-40,11,'sakura',1.0],[-39,-13,'sakura',0.95],[15,13,'sakura',0.9],[42,-11,'momiji',1.1],[66,41,'sakura',1],[120,45,'momiji',1.1],[150,45,'momiji',1.2],[158,53,'momiji',1.1],[207,51,'momiji',1.2],[213,65,'momiji',1.1],[200,61,'momiji',1.0],[214,10,'kusu',0.8],[100,-21,'kusu',0.9],[136,-9,'momiji',1.0],[227,-5,'momiji',1.1],[187,-7,'momiji',1]]){ if(inBld(x,z,1.5)||pavedD(x,z)<1.2) continue; tree(k,x,z,s,true); claim(x,z,6); }
   // the precinct: maples fill 錦雲渓 under the stage
   let n=0; for(let i=0;i<60000&&n<430;i++){ const x=R(-46,262), z=R(-125,128); if(gKind(x,z)!==2||!freeSpot(x,z)) continue; const d=R(5.5,8.5); if(!spaced(x,z,d)) continue;
     const r=rand(), valley=z>50&&x>30&&x<215; const kind=valley?(r<0.78?'momiji':r<0.9?'sakura':'shii'):(r<0.45?'momiji':r<0.65?'sakura':r<0.82?'shii':'sugi');
-    tree(kind,x,z,R(0.8,1.15),nearStop(x,z)&&rand()<0.7); claim(x,z,d); n++; }
+    tree(kind,x,z,R(0.8,1.15),true); claim(x,z,d); n++; }
   // 音羽山 and the hills around
-  let m=0; for(let i=0;i<160000&&m<3000;i++){ const x=R(-150,760), z=R(-560,620); if(gKind(x,z)!==5||inBld(x,z,3)||pavedD(x,z)<2||nearView(x,z,5)) continue; const d=R(5.5,8); if(!spaced(x,z,d)) continue;
-    const r=rand(); tree(r<0.42?'shii':r<0.62?'kusu':r<0.8?'sugi':r<0.93?'momiji':'sakura',x,z,R(0.95,1.45),-1); claim(x,z,d); m++; }
+  let m=0; for(let i=0;i<160000&&m<4500;i++){ const x=R(-150,760), z=R(-560,620); if(gKind(x,z)!==5||inBld(x,z,3)||pavedD(x,z)<2||nearView(x,z,5)) continue; const d=R(5.5,8); if(!spaced(x,z,d)) continue;
+    const r=rand(); tree(r<0.42?'shii':r<0.62?'kusu':r<0.8?'sugi':r<0.93?'momiji':'sakura',x,z,R(0.9,1.35),false); claim(x,z,d); m++; }
 }
 plant();
-for(let i=0;i<20000&&HEDGES.length<320;i++){ const x=R(-44,258), z=R(-110,125), pd=pavedD(x,z); if(pd<1.0||pd>4.5||gKind(x,z)!==2||inBld(x,z,1)) continue; HEDGES.push({p:[x,H(x,z)+0.3,z],s:[R(0.7,1.3),R(0.5,0.8),R(0.7,1.3)]}); }
+for(let i=0;i<20000&&PLANTS.tsutsuji.length<320;i++){ const x=R(-44,258), z=R(-110,125), pd=pavedD(x,z); if(pd<1.0||pd>4.5||gKind(x,z)!==2||inBld(x,z,1)) continue; put('tsutsuji',x,H(x,z)+0.05,z,R(0.7,1.3),R(0.75,1.1)); }
 
-function sphereNormals(g){ const p=g.attributes.position, n=g.attributes.normal; for(let i=0;i<p.count;i++){ _v.fromBufferAttribute(p,i).normalize(); _v0.fromBufferAttribute(n,i); _v.lerp(_v0,0.25).normalize(); n.setXYZ(i,_v.x,_v.y,_v.z); } }
-function lumpy(det){ const g=new THREE.IcosahedronGeometry(1,det); const p=g.attributes.position; for(let i=0;i<p.count;i++){ _v.fromBufferAttribute(p,i); const n=1+0.1*Math.sin(_v.x*7+_v.z*5)+0.08*Math.sin(_v.y*9+_v.x*4); p.setXYZ(i,_v.x*n,_v.y*n,_v.z*n);} g.computeVertexNormals(); sphereNormals(g); return g; }
-const blobGeo=lumpy(1), blobGeoHi=lumpy(3), blobGeoLo=lumpy(0);
-const blobMat=leafy(std('#ffffff',{roughness:.88}),2.4,1.1,0.32,0.05,[0.45,0.85,0.75]);
-const cardMat=patchMat(std('#ffffff',{side:THREE.DoubleSide,roughness:.7,vertexColors:true}),{sway:'0.045',snow:[0.5,0.9,0.6],emissive:'totalEmissiveRadiance+=diffuseColor.rgb*0.17*(1.0-gSnowAmt);'});
-const FOREST={};
-function buildCanopy(kind){
-  const st=TREES[kind], cards=st.cards, up=new V3(0,1,0), big=kind!=='shii';
-  for(const f of st.blobs){ if(!f.d||f.d===-1) continue; const [sx,sy,sz]=f.s, n=Math.round(sx*sz*(big?1.25:2.0)*(f.d===2?2.6:1));
-    for(let i=0;i<n;i++){ const d=new V3(R(-1,1),R(big?-0.85:-0.4,1),R(-1,1)).normalize(), rr=R(0.85,1.08);
-      const pos=[f.p[0]+d.x*sx*rr,f.p[1]+d.y*sy*rr,f.p[2]+d.z*sz*rr];
-      const dir=d.clone().add(up.clone().multiplyScalar(0.7)).normalize(); _q.setFromUnitVectors(up,dir); const e=new THREE.Euler().setFromQuaternion(_q); e.y+=R(0,6.28);
-      const sc=(big?R(1.7,2.3):R(1.1,1.5)); cards.push({p:pos,r:[e.x,e.y,e.z],s:[sc,sc,sc],k:f.k,k2:rand()}); } }
-  const bl=b=>{ const f=b.d===2?0.62:b.d?0.7:1; return {p:b.p,r:b.r,s:[b.s[0]*f,b.s[1]*f,b.s[2]*f],k:b.k}; };
-  const hero=st.blobs.filter(b=>b.d===2);
-  FOREST[kind]={far:makeChunks(blobGeoLo,blobMat,st.blobs.filter(b=>b.d===-1).map(b=>({p:b.p,r:b.r,s:b.s,k:b.k})),{band:160,bandX:200}),blob:makeChunks(blobGeo,blobMat,st.blobs.filter(b=>b.d!==2&&b.d!==-1).map(bl)),hero:hero.length?makeChunks(blobGeoHi,blobMat,hero.map(bl)):null,
-    cards:makeChunks(SP[kind].leaf,cardMat,cards,{lod:0.5})};
-}
-for(const k in SP) buildCanopy(k);
-makeInst(flareGeo,M.fbark,FLARES);
-const mapleLeaves=[];
-MODEL.momiji.scene.traverse(o=>{ const m=o.material; if(!o.isMesh||m.userData.ready) return; m.userData.ready=1;
-  if(m.name==='leaves'){ Object.assign(m,{transparent:false,depthWrite:true,alphaTest:0.38,side:THREE.DoubleSide});
+// foliage: cards cut out by their texture
+const leafMeshes=[];
+MODEL.trees.scene.traverse(o=>{ const m=o.material; if(!o.isMesh||m.userData.ready) return; m.userData.ready=1;
+  if(m.name.startsWith('leaves')){ Object.assign(m,{transparent:false,depthWrite:true,alphaTest:0.38,side:THREE.DoubleSide,roughness:0.95,envMapIntensity:0.45});
     patchMat(m,{sway:'0.04',snow:[0.5,0.9,0.5],emissive:'totalEmissiveRadiance+=diffuseColor.rgb*0.14*(1.0-0.85*uNight);'});
     const f=m.onBeforeCompile; m.onBeforeCompile=sh=>{ f(sh); sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); }; }   // both sides of a spray are lit alike
   else patchMat(m,{snow:[0.5,0.9,0.7]}); });
-{ const L=lodSet(MODEL.momiji,'momiji',MAPLES,34,(im,t)=>{ if(im.material.name!=='leaves'){ _c.set('#ffffff'); return; } const S=SEASONS[seasonIdx]; if(S.key==='winter') return false;
-    const pal=t.kind==='sakura'?S.sakura:S.maple; _c.set(pal[Math.floor(t.k*pal.length)]).offsetHSL((t.k2-0.5)*0.03,0,(t.k2-0.5)*0.06); });
-  for(const k in L.parts) mapleLeaves.push(...L.parts[k].filter(im=>im.material.name==='leaves')); }
-const shrubGeo=new THREE.IcosahedronGeometry(1,2); { const p=shrubGeo.attributes.position; for(let i=0;i<p.count;i++){ _v.fromBufferAttribute(p,i); const n=1+0.08*Math.sin(_v.x*9+_v.z*7)+0.06*Math.sin(_v.y*11+_v.x*5); p.setXYZ(i,_v.x*n,_v.y*n,_v.z*n);} shrubGeo.computeVertexNormals(); sphereNormals(shrubGeo); }
+for(const kind in PLANTS){ const L=lodSet(MODEL.trees,kind,PLANTS[kind],kind==='tsutsuji'?22:34,(im,t)=>{ if(!im.material.name.startsWith('leaves')){ _c.set('#ffffff'); return; }
+    const S=SEASONS[seasonIdx], pal=S[kind]; if(!pal) return false;                             // bare in winter
+    _c.set(pal[Math.floor(t.k*pal.length)]).multiplyScalar(kind==='sugi'||kind==='shii'?1.5:1).offsetHSL((t.k2-0.5)*0.03,0,(t.k2-0.5)*0.06); });
+  for(const k in L.parts) leafMeshes.push(...L.parts[k].filter(im=>im.material.name.startsWith('leaves'))); }
+
 function walkAt(w,s,out){ let i=0; while(i<w.seg.length-1&&s>w.seg[i]){ s-=w.seg[i]; i++; } const a=w.P[i], b=w.P[i+1], k=Math.min(1,s/w.seg[i]); out.x=a[0]+(b[0]-a[0])*k; out.z=a[1]+(b[1]-a[1])*k; out.dx=(b[0]-a[0])/w.seg[i]; out.dz=(b[1]-a[1])/w.seg[i]; return out; }
 /* ================= shrubs, shop cloth, lanterns, parasols ================= */
-const hedgeMesh=makeInst(shrubGeo,M.hedge,HEDGES.map(h=>({p:h.p,r:[0,R(0,6),0],s:h.s,c:'#466830'})));
 { const g=new THREE.PlaneGeometry(1,1,40,4), q=g.attributes.position; for(let i=0;i<q.count;i++){ const u=q.getX(i)+0.5, d=0.5-q.getY(i), f=u*4%1; q.setZ(i,Math.sin(u*44)*0.12*d); if(f<0.03||f>0.97) q.setY(i,Math.max(q.getY(i),0.28)); } g.computeVertexNormals(); makeInst(g,norenMat,NOREN,false); }      // four strips of cloth in folds
  makeInst(G.sph,chochinMat,CHOCHIN,false);
 { const cone=new THREE.ConeGeometry(1.5,0.5,16,1,true), wm=std('#c8281e',{side:THREE.DoubleSide,roughness:.8}); makeInst(cone,wm,WAGASA.map(p=>({p:[p[0],p[1]+2.35,p[2]]})));
@@ -972,7 +856,7 @@ WALKERS.forEach(p=>{ p.v0=1+Math.floor(rand()*5); p.ph=rand(); p.k=rand()<0.12?R
 function placeWalkers(dt){ for(const m of visitorMeshes) m.count=0; const cp=camera.position;
   for(const p of WALKERS){ p.s+=p.dir*p.v*dt; if(p.s>p.w.L){ p.s=p.w.L; p.dir=-1; } else if(p.s<0){ p.s=0; p.dir=1; }
     p.ph+=p.v*dt/((p.v0===4?0.75:1.35)*p.k); walkAt(p.w,p.s,_wk); const x=_wk.x-_wk.dz*p.off, z=_wk.z+_wk.dx*p.off, y=walkGround(x,z,p.y??1e9), d=Math.hypot(x-cp.x,z-cp.z,y+1-cp.y);
-    p.y=p.y===undefined?y:p.y+(y-p.y)*Math.min(1,dt*8); if(d<1.5) continue;                     // nobody fills the picture from right in front of the lens
+    p.y=p.y===undefined?y:p.y+(y-p.y)*Math.min(1,dt*8); if(d<2.2) continue;                     // nobody fills the picture from right in front of the lens
     const im=VIS[`v${p.v0}_${d<(quality==='high'?28:14)?'near':'far'}`], i=im.count++; _q.setFromAxisAngle(_v.set(0,1,0),Math.atan2(_wk.dx*p.dir,_wk.dz*p.dir)); _m.compose(_v0.set(x,p.y,z),_q,_s.setScalar(p.k)); im.setMatrixAt(i,_m); im.setColorAt(i,_c.set(p.c)); im.geometry.attributes.aPh.array[i]=p.ph; }
   for(const m of visitorMeshes) m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=m.geometry.attributes.aPh.needsUpdate=true; }
 
@@ -1027,7 +911,6 @@ const byId=Object.fromEntries(HS.map(h=>[h.id,h]));
 proxy('ninen',-212,-203,-24,-19,-170,-146); proxy('sannen',-160,-148,-16,-7,-42,-10); proxy('butai',170,196,0,12,34,48);
 
 /* ---------------- falling leaves / petals near the camera, and snow ---------------- */
-const ALL_TIPS=[]; for(const k of ['momiji','sakura']) for(const t of TREES[k].tips) ALL_TIPS.push([...t,k]);
 const FALL_N=420, fallMesh=new THREE.InstancedMesh(ovalLeafGeo(0.075,0.04),std('#ffffff',{side:THREE.DoubleSide,roughness:.7}),FALL_N); fallMesh.frustumCulled=false; scene.add(fallMesh);
 const falls=[]; for(let i=0;i<FALL_N;i++) falls.push({p:new V3(),rot:new THREE.Euler(),on:false});
 function spawnFall(l,init){ const cp=camera.position; let p=null; const want=SEASONS[seasonIdx].fallKind;
@@ -1235,24 +1118,19 @@ function walkStep(dt){
 
 /* ---------------- seasons & time ---------------- */
 const SEASONS=[
-  {key:'spring',maple:['#a4cc4c','#b4d458','#98c244','#c2d662'],name:'春·樱花',momiji:['#8fc04c','#9cc856','#a6cc60','#b4c858'],sakura:['#f6c8d4','#f2b6c6','#fadce4','#eeaabd','#f8d6de'],kusu:['#a6be6a','#8eb05c','#b4b468'],shii:['#3f5f2e','#4a6a34','#365428'],sugi:['#2f4f2c','#365630','#2a4628'],
-   hedge:['#5a8a34','#6a9a3c','#d86a8a','#4f7a2e','#e890a8'],grass:'#7c9c46',litter:'#6a5638',fall:['#f8d0da','#f4c0cc','#fce4ea'],fallN:300,fallKind:'sakura'},
-  {key:'summer',maple:['#62a436','#70b03e','#56942e','#7cba46'],name:'夏·青枫',momiji:['#5a9a30','#66a638','#4f8c2a','#72ae40'],sakura:['#3f6a2a','#4a7430','#365e26'],kusu:['#4f7f2a','#5a8a30','#467628'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
-   hedge:['#3a5e26','#44682e','#33521f'],grass:'#5f8434',litter:'#5a4a32',fall:['#5a8a30'],fallN:0},
-  {key:'autumn',maple:['#e05a2c','#ea7430','#d24e2a','#f09a3c','#c2482a','#f2b650','#e4642e'],name:'秋·红叶',momiji:['#c8301e','#d84a24','#b8261c','#e06a2a','#a82018','#e89030','#cc3a20'],sakura:['#c8502a','#d87a30','#b84428','#e09a40'],kusu:['#4f7a32','#5a8434','#466e2c'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
-   hedge:['#3e5e2a','#466830','#8a4a2a'],grass:'#7e8442',litter:'#7a4a2a',fall:['#d84a24','#c8301e','#e89030','#e06a2a','#b8261c'],fallN:380,fallKind:'momiji'},
-  {key:'winter',maple:['#6a5a4a'],name:'冬雪',momiji:['#6a5a4a'],sakura:['#6a5a4a'],kusu:['#46682e','#40602a','#4c7032'],shii:['#2a4224','#2f4a26'],sugi:['#223c26','#27452a'],
-   hedge:['#2c4a24','#34502a'],grass:'#7a7a5a',litter:'#6a5440',fall:['#ffffff'],fallN:0},
+  {key:'spring',momiji:['#a4cc4c','#b4d458','#98c244','#c2d662'],name:'春·樱花',sakura:['#f6c8d4','#f2b6c6','#fadce4','#eeaabd','#f8d6de'],kusu:['#a6be6a','#8eb05c','#b4b468'],shii:['#3f5f2e','#4a6a34','#365428'],sugi:['#2f4f2c','#365630','#2a4628'],
+   tsutsuji:['#5a8a34','#6a9a3c','#d86a8a','#4f7a2e','#e890a8'],grass:'#7c9c46',litter:'#6a5638',fall:['#f8d0da','#f4c0cc','#fce4ea'],fallN:300,fallKind:'sakura'},
+  {key:'summer',momiji:['#62a436','#70b03e','#56942e','#7cba46'],name:'夏·青枫',sakura:['#3f6a2a','#4a7430','#365e26'],kusu:['#4f7f2a','#5a8a30','#467628'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
+   tsutsuji:['#3a5e26','#44682e','#33521f'],grass:'#5f8434',litter:'#5a4a32',fall:['#5a8a30'],fallN:0},
+  {key:'autumn',momiji:['#e05a2c','#ea7430','#d24e2a','#f09a3c','#c2482a','#f2b650','#e4642e'],name:'秋·红叶',sakura:['#c8502a','#d87a30','#b84428','#e09a40'],kusu:['#4f7a32','#5a8434','#466e2c'],shii:['#2f4a26','#34522a','#2a4224'],sugi:['#27452a','#2e4c2e','#223c26'],
+   tsutsuji:['#3e5e2a','#466830','#8a4a2a'],grass:'#7e8442',litter:'#7a4a2a',fall:['#d84a24','#c8301e','#e89030','#e06a2a','#b8261c'],fallN:380,fallKind:'momiji'},
+  {key:'winter',name:'冬雪',kusu:['#46682e','#40602a','#4c7032'],shii:['#2a4224','#2f4a26'],sugi:['#223c26','#27452a'],
+   tsutsuji:['#2c4a24','#34502a'],grass:'#7a7a5a',litter:'#6a5440',fall:['#ffffff'],fallN:0},
 ];
 let seasonIdx=2;
 function applySeason(){
   const S=SEASONS[seasonIdx], winter=S.key==='winter';
-  for(const kind in FOREST){ const F=FOREST[kind], pal=S[kind];
-    recolor(F.blob,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.75)); recolor(F.far,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.7+0.25*b.k)); if(F.hero) recolor(F.hero,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.75));
-    recolor(F.cards,(c)=>{ _c.set(pal[Math.floor((c.k*0.7+c.k2*0.3)*pal.length)%pal.length]); _c.offsetHSL((c.k2-0.5)*0.04,0,(c.k2-0.5)*0.08); return _c; });
-    const decid=!SP[kind].ever; setChunkVisible(F.blob,!(winter&&decid)); setChunkVisible(F.far,!(winter&&decid)); setChunkVisible(F.cards,!(winter&&decid)); }
   placeLods(true);
-  for(let i=0;i<hedgeMesh.count;i++) hedgeMesh.setColorAt(i,_c.set(S.hedge[i%S.hedge.length])); hedgeMesh.instanceColor.needsUpdate=true;
   U_GRASS.value.set(S.grass); U_LITTER.value.set(S.litter);
   falls.forEach((l,i)=>{ fallMesh.setColorAt(i,_c.set(S.fall[i%S.fall.length])); l.on=i<S.fallN; spawnFall(l,true); }); if(fallMesh.instanceColor) fallMesh.instanceColor.needsUpdate=true;
   snowPts.visible=winter; U.uSnow.value=winter?0.75:0;
@@ -1334,7 +1212,7 @@ function buildComposer(){
   gtao.updateGtaoMaterial({radius:1.1,distanceExponent:1.2,thickness:1.4,scale:1.15,samples:12});
   gtao.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:5,rings:2,samples:12});
   gtao.blendIntensity=0.8;
-  { const hide=gtao.overrideVisibility.bind(gtao); gtao.overrideVisibility=()=>{ hide(); for(const im of [...mapleLeaves,...visitorMeshes]) im.visible=false; }; }   // the AO pass knows no alpha: a card would count as a solid square, and a walking visitor would stand still
+  { const hide=gtao.overrideVisibility.bind(gtao); gtao.overrideVisibility=()=>{ hide(); for(const im of [...leafMeshes,...visitorMeshes]) im.visible=false; }; }   // the AO pass knows no alpha: a card would count as a solid square, and a walking visitor would stand still
   composer.addPass(gtao);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.25,0.5,0.95));
   composer.addPass(new OutputPass());
@@ -1344,17 +1222,12 @@ function setQuality(q){
   quality=q; renderer.shadowMap.needsUpdate=true; $('#bQuality').textContent='画质：'+(q==='high'?'高':'标准');
   if(q==='high'&&!composer) buildComposer();
   const ms=q==='high'?4096:2048; if(sun.shadow.mapSize.x!==ms){ sun.shadow.mapSize.set(ms,ms); if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map=null; } }
-  for(const ch of CHUNKED){ const k=q==='high'?1:ch.lod; for(const im of ch.list) im.count=Math.max(1,Math.floor(im.userData.full*k)); }
   LODP.x=1e9;
   renderer.setPixelRatio(Math.min(devicePixelRatio,q==='high'?1.5:1.25)); renderer.setSize(innerWidth,innerHeight); if(composer) composer.setSize(innerWidth,innerHeight);
 }
-// distance LOD for the leaf cards and twigs: far chunks draw a shuffled subset (re-evaluated only after the camera moves 8 m)
+// models change version only after the camera has moved 8 m
 const LODP=new THREE.Vector3(1e9,0,0);
-function applyLod(){ const cp=camera.position; if(LODP.distanceToSquared(cp)<64) return; LODP.copy(cp); placeLods(); let ch_=false;
-  for(const ch of CHUNKED){ if(ch.lod>=1) continue; const qk=quality==='high'?1:ch.lod;
-    for(const im of ch.list){ const c=im.userData.c, d=Math.hypot(c[0]-cp.x,c[1]-cp.y,c[2]-cp.z), dk=d<220?1:Math.max(0.15,1-(d-220)/420);
-      const n=Math.max(1,Math.floor(im.userData.full*qk*dk)); if(im.count!==n){ im.count=n; ch_=true; } } }
-  if(ch_) renderer.shadowMap.needsUpdate=true; }
+function applyLod(){ if(LODP.distanceToSquared(camera.position)<64) return; LODP.copy(camera.position); placeLods(); }
 $('#bQuality').onclick=()=>setQuality(quality==='high'?'std':'high');
 let fpsAcc=0,fpsN=0,fpsChecked=false, shadowSpan=0;
 /* ---- performance governor: FPS cap (60 while moving, 30 ambient, 15 idle/background), shadow-map caching ---- */
@@ -1451,7 +1324,7 @@ $('#iTour').onclick=()=>{ $('#intro').classList.add('gone'); goStop(0); };
 $('#iFree').onclick=()=>{ $('#intro').classList.add('gone'); showOverview(); };
 window.__kiyomizu={WK,perf:()=>({fps:Math.round(1000/PERF.iv),quality,frames:PERF.n|0}),HS,goStop,jump:i=>{ goStop(i); if(fly) fly.start=-1e9; },showOverview,scene,renderer,setQuality,camera,controls,flyTo,H,HW,turnJizo,tainai,drinkOtowa,
   setSeason:i=>{ seasonIdx=i; applySeason(); }, setTime:i=>{ timeIdx=i; applyTime(); },
-  stats:()=>({cards:Object.fromEntries(Object.entries(FOREST).map(([k,v])=>[k,v.cards.items.length])),blobs:Object.fromEntries(Object.entries(FOREST).map(([k,v])=>[k,v.blob.items.length])),branches:FB.length,trees:BIG.length,boxes:Object.fromEntries(Object.entries(BX).map(([k,v])=>[k,v.length])),info:renderer.info.render})};
+  trees:Object.fromEntries(Object.entries(PLANTS).map(([k,v])=>[k,v.length]))};
 </script>
 <script>
 setTimeout(()=>{ const l=document.getElementById('loading'); if(l && l.textContent.indexOf('就绪')<0) l.textContent='若长时间未加载，请检查网络能否访问 cdn.jsdelivr.net（Three.js）。'; },15000);

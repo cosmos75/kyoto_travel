@@ -185,7 +185,7 @@ class Mesh:
         ca.data.foreach_set('color', [x for c in s.c for x in (*c, 1)])
         me.color_attributes.active_color = ca
         me.validate(); me.update()
-        if any(s.n): me.normals_split_custom_set_from_vertices([(n[0], -n[2], n[1]) for n in s.n])
+        if any(s.n): me.normals_split_custom_set_from_vertices([(n[0], -n[2], n[1]) if n else (0, 0, 0) for n in s.n])      # zero = keep the computed normal
         ob = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(ob)
         return ob
 
