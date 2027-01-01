@@ -53,7 +53,12 @@ button{cursor:pointer}
 #dots button.cur{background:var(--red);color:#fff;border-color:var(--red)}
 #dots button.done{background:#e8dcc4}
 #stopName{font-size:13px;min-width:92px;text-align:center;white-space:nowrap}
-#tip{position:fixed;left:18px;bottom:20px;color:#fff;font-size:12px;opacity:.85;text-shadow:0 1px 4px rgba(0,0,0,.7);z-index:4;pointer-events:none}
+#tip{position:fixed;left:0;right:0;text-align:center;bottom:66px;color:#fff;font-size:12px;opacity:.85;text-shadow:0 1px 4px rgba(0,0,0,.7);z-index:4;pointer-events:none}
+#pad{position:fixed;inset:auto 0 76px;z-index:5;pointer-events:none}
+#stick,#jump{position:absolute;bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;background:rgba(250,246,236,.32);border:1px solid rgba(255,255,255,.6);border-radius:50%}
+#stick{left:18px;width:116px;height:116px}
+#stick i{position:absolute;left:33px;top:33px;width:50px;height:50px;border-radius:50%;background:var(--glass);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+#jump{right:22px;bottom:18px;width:66px;height:66px;color:#fff;font-size:18px;text-shadow:0 1px 4px rgba(0,0,0,.6)}
 #toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:rgba(30,24,18,.82);color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;z-index:9;opacity:0;transition:opacity .4s;pointer-events:none}
 #toast.show{opacity:1}
 #intro{position:fixed;inset:0;z-index:20;display:grid;place-items:center;
@@ -90,6 +95,7 @@ button{cursor:pointer}
 <div id="labels"></div>
 <header id="brand"><h1>清水寺</h1><small>KIYOMIZU-DERA · 二年坂 · 産寧坂 · 清水坂 · 京都市東山区</small></header>
 <div id="toolbar">
+  <button class="tb" id="bWalk" aria-pressed="false">漫步</button>
   <button class="tb" id="bOverview">总览布局</button>
   <button class="tb" id="bRoute">游览路线</button>
   <button class="tb on" id="bLabels">标签</button>
@@ -115,7 +121,8 @@ button{cursor:pointer}
   <button class="nav" id="tNext">下一处 ›</button>
   <button class="nav play" id="tPlay">▶ 自动</button>
 </nav>
-<div id="tip">W/S/A/D 或方向键：前进、后退、左转、右转 · 空格跳跃 · Shift 快走 · 拖动环顾 · 滚轮远近 · 点击金色标记查看介绍 · , . 切换景点</div>
+<div id="tip">点地面走过去，或用 W A S D / 方向键 · Shift 快走 · 空格 跳跃 · 拖动环顾 · 滚轮远近 · , . 切换景点</div>
+<div id="pad" hidden><div id="stick" role="application" aria-label="摇杆：推动行走，推到底快走"><i></i></div><button id="jump">跳</button></div>
 <div id="toast"></div>
 <div id="intro">
   <div class="card">
@@ -152,13 +159,12 @@ const PI = Math.PI;
 const V3 = THREE.Vector3;
 const sm=(a,b,x)=>{let t=(x-a)/(b-a);t=t<0?0:t>1?1:t;return t*t*(3-2*t);};
 
-/* ---------------- models made in Blender (sources in blender/): the 本堂 with its stage, the maples, the traveller ---------------- */
-let MODEL;
+/* ---------------- models made in Blender (sources in blender/): buildings, maples, the traveller and the visitors ---------------- */
+const MODEL={}, SITE={};
 try{
   const gl=new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/'));
-  const [butai,momiji,traveller,solid]=await Promise.all([...['butai','momiji','traveller'].map(n=>gl.loadAsync(`models/${n}.glb`)),
-    fetch('models/butai.json').then(r=>{ if(!r.ok) throw new Error('butai.json '+r.status); return r.json(); })]);
-  MODEL={butai,momiji,traveller,solid};
+  await Promise.all([...['butai','precinct','town','momiji','traveller','visitors'].map(async n=>{ MODEL[n]=await gl.loadAsync(`models/${n}.glb`); }),
+    ...['butai','precinct'].map(async n=>{ const r=await fetch(`models/${n}.json`); if(!r.ok) throw new Error(n+'.json '+r.status); SITE[n]=await r.json(); })]);
 }catch(e){ $('#loading').textContent='模型载入失败，请检查网络后刷新页面。'; throw e; }
 
 /* ---------------- renderer / scene ---------------- */
@@ -262,14 +268,12 @@ function H(x,z){
 function pavedD(x,z){ let d=1e9; for(const p of ALLP){ pathNear(p.P,x,z,_pn); const q=_pn.d-p.w; if(q<d) d=q; } return d; }
 function streetD(x,z){ let d=1e9; for(const k in ST){ const p=ST[k]; pathNear(p.P,x,z,_pn); const q=_pn.d-p.w; if(q<d) d=q; } return d; }
 function inPad(x,z,pad=0){ for(let i=0;i<13;i++) if(padD(PADS[i],x,z)<=pad) return true; return false; }
-const HONDO={x:183,z:20,y:13}, STAGE={x0:171,x1:195,z0:34,z1:47};
+const STAGE={x0:171,x1:195,z0:34,z1:47};
 /* ---------------- materials ---------------- */
 const std=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:0.85,metalness:0},o));
 const M={
   woodDark:std('#3a2a20',{roughness:.75}), woodMid:std('#6b4c33'), woodLight:std('#9b7a55',{roughness:.7}),
   plaster:std('#ece5d4',{roughness:.95}), stucco:std('#e6d8b8',{roughness:.95}),
-  roof_tile:std('#4f5156',{roughness:.62,side:THREE.DoubleSide}), roof_orange:std('#c8683a',{roughness:.7,side:THREE.DoubleSide}),
-  soffit:std('#5a4a3c',{roughness:.85,side:THREE.DoubleSide}), roofDark:std('#33353a',{roughness:.6}), roofOr:std('#b35a32',{roughness:.7}),
   stone:std('#9a958b',{roughness:.95}), granite:std('#c4bdb0',{roughness:.85}), foundation:std('#77726a'),
   ktile:std('#b9976e',{roughness:.88}), brick:std('#94523c',{roughness:.9}), brickStone:std('#9a4e38',{roughness:.9}), ashlar:std('#a49d90',{roughness:.95}),
   iron:std('#22262a',{roughness:.45,metalness:.6}), steel:std('#9aa1a6',{roughness:.35,metalness:.8}), bronze:std('#6a6a52',{roughness:.5,metalness:.6}),
@@ -345,16 +349,6 @@ function woodGrain(mat,amp){ return patchMat(mat,{color:`diffuseColor.rgb*=1.0-$
 for(const k of ['woodDark','woodMid','woodLight','bark']) woodGrain(M[k],k==='bark'?0.3:0.15);
 patchMat(M.pineBark,{color:`vec2 pq=vec2(atan(vWN.z,vWN.x)*1.2,vW.y*2.4); float pl=vnoise(vec3(pq*3.0,1.0)); diffuseColor.rgb*=0.55+0.6*smoothstep(0.25,0.6,pl);`,normal:bumpGLSL(5.0,0.8),snow:[0.6,0.9,0.8]});
 // roof tiles: aT = (metres along the eave, metres up the slope)
-const TILE_GLSL={vHead:'attribute vec2 aT; varying vec2 vT;', vBegin:'vT=aT;', fHead:'varying vec2 vT;',snow:[0.25,0.5,1.0],
-  color:`float tu=fract(vT.x*3.4); float tv=fract(vT.y*3.0);
-    float crest=0.5-0.5*cos(tu*6.2832);
-    diffuseColor.rgb*=0.6+0.45*crest;
-    diffuseColor.rgb*=0.8+0.2*smoothstep(0.0,0.14,tv);
-    diffuseColor.rgb*=0.84+0.3*fbm(vW*0.7+vec3(floor(vT.x*3.4)*0.37,0.,0.));`,
-  rough:`roughnessFactor=mix(0.38,0.75,fbm(vW*1.3));`,
-  normal:bumpH('(0.5-0.5*cos(fract(vT.x*3.4)*6.2832))*0.045+smoothstep(0.86,1.0,fract(vT.y*3.0))*0.018',1.0)};
-patchMat(M.roof_tile,TILE_GLSL);
-patchMat(M.roof_orange,Object.assign({},TILE_GLSL,{color:TILE_GLSL.color+`diffuseColor.rgb*=0.9+0.2*hash3(vec3(floor(vT.x*3.4),floor(vT.y*3.0),2.));`}));
 patchMat(M.plaster,{color:`diffuseColor.rgb*=0.92+0.1*fbm(vW*1.7); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.85,0.82,0.75),smoothstep(0.9,0.0,vW.y)*0.5);`});
 patchMat(M.stucco,{color:`diffuseColor.rgb*=0.9+0.12*fbm(vW*2.3)+0.04*vnoise(vW*30.0); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.82,0.78,0.7),smoothstep(1.2,0.0,vW.y)*0.5);`,
   normal:bumpGLSL(18.0,0.12),emissive:`totalEmissiveRadiance+=diffuseColor.rgb*uNight*0.12*smoothstep(12.0,2.0,vW.y);`});
@@ -443,7 +437,6 @@ function mesh(geo,mat,p,s=[1,1,1],r=[0,0,0],parent=scene,shadow=true){ const m=n
 const BX={}, IDQ=new THREE.Quaternion();
 function bxM(key,m){ (BX[key]??=[]).push(m); }
 function bx(key,x0,x1,y0,y1,z0,z1){ bxM(key,new THREE.Matrix4().compose(new V3((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),IDQ,new V3(Math.abs(x1-x0),Math.abs(y1-y0),Math.abs(z1-z0)))); }
-function bxT(key,P,x0,x1,y0,y1,z0,z1){ const m=new THREE.Matrix4().compose(new V3((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),IDQ,new V3(Math.abs(x1-x0),Math.abs(y1-y0),Math.abs(z1-z0))); m.premultiply(P); bxM(key,m); }
 function beam(key,a,b,w,h){
   const d=b.clone().sub(a), len=d.length(); if(len<1e-4) return; const X=d.normalize();
   let up=new V3(0,1,0); if(Math.abs(X.y)>0.95) up=new V3(1,0,0);
@@ -459,78 +452,6 @@ function flushBoxes(){
     im.castShadow=!/^(glass|frameW|lampGlow|curb|asphalt)$/.test(key); im.receiveShadow=true; scene.add(im); boxMeshes[key]=im;
   }
 }
-// local frame of one side of a rectangular building: x along the side, y up, z outward. k: 0=+z(south) 1=+x 2=-z 3=-x
-function sideMat(cx,cz,k,d,y=0){
-  const XS=[[1,0,0],[0,0,-1],[-1,0,0],[0,0,1]], ZS=[[0,0,1],[1,0,0],[0,0,-1],[-1,0,0]];
-  const X=new V3(...XS[k]), Z=new V3(...ZS[k]); const m=new THREE.Matrix4().makeBasis(X,new V3(0,1,0),Z); m.setPosition(cx+Z.x*d,y,cz+Z.z*d); return m;
-}
-
-/* ---------------- curved roofs (tile buckets), from the temple scenes ---------------- */
-const RB={}, RAFT=[];
-function rbk(k){ return RB[k]??={top:{p:[],t:[],i:[]},bot:{p:[],i:[]},fas:{p:[],t:[],i:[]}}; }
-function roofPatch(A,B,C,D,o={}){
-  const nu=o.nu||10, nv=o.nv||7, sag=o.sag??0.3, lift=o.lift??0.3, th=o.th??0.22, bk=rbk(o.b||'tile');
-  const Le=A.distanceTo(B), Lt=D.distanceTo(C), Ls=A.clone().lerp(B,0.5).distanceTo(D.clone().lerp(C,0.5));
-  const P=(u,v)=>{ const e=A.clone().lerp(B,u), t=D.clone().lerp(C,u); const p=e.lerp(t,v);
-    p.y-=sag*Math.sin(PI*v)*(1-0.35*v); const cu=Math.abs(2*u-1); p.y+=lift*Math.pow(cu,5)*(1-v)*(1-v)*(o.liftEnds??1); return p; };
-  const n=new V3().crossVectors(B.clone().sub(A),D.clone().sub(A)); const flip=n.y<0;
-  const T=bk.top, base=T.p.length/3, bb=bk.bot.p.length/3;
-  for(let j=0;j<=nv;j++) for(let i=0;i<=nu;i++){ const u=i/nu,v=j/nv, p=P(u,v);
-    T.p.push(p.x,p.y,p.z); T.t.push((u-0.5)*(Le+(Lt-Le)*v),v*Ls);
-    bk.bot.p.push(p.x,p.y-th,p.z); }
-  const W=nu+1;
-  for(let j=0;j<nv;j++) for(let i=0;i<nu;i++){ const a=j*W+i,b=a+1,c=a+W,d=c+1;
-    if(!flip){ T.i.push(base+a,base+b,base+c, base+b,base+d,base+c); bk.bot.i.push(bb+a,bb+c,bb+b, bb+b,bb+c,bb+d); }
-    else { T.i.push(base+a,base+c,base+b, base+b,base+c,base+d); bk.bot.i.push(bb+a,bb+b,bb+c, bb+b,bb+d,bb+c); } }
-  const F=bk.fas, fb=F.p.length/3;
-  for(let i=0;i<=nu;i++){ const p=P(i/nu,0); F.p.push(p.x,p.y+0.02,p.z, p.x,p.y-th-0.05,p.z); F.t.push(i/nu*Le,0, i/nu*Le,1); }
-  for(let i=0;i<nu;i++){ const a=fb+i*2; F.i.push(a,a+1,a+2, a+1,a+3,a+2); }
-  if(o.rafters) RAFT.push({P,n:o.rafters,th,v1:o.raftV??0.75,key:o.raftKey||'woodMid'});
-  return P;
-}
-function capLine(P,u,v0,v1,w=0.24,h=0.2,n=6,key='roofDark'){ for(let k=0;k<n;k++){ const a=P(u,v0+(v1-v0)*k/n), b=P(u,v0+(v1-v0)*(k+1)/n); a.y+=0.07; b.y+=0.07; beam(key,a,b,w,h); } }
-function onigawara(p,s=1,key='roofDark'){ bx(key,p.x-0.16*s,p.x+0.16*s,p.y,p.y+0.34*s,p.z-0.16*s,p.z+0.16*s); }
-function hipRoof(cx,cz,y0,ex,ez,y1,ix,iz,o={}){
-  const p=(x,y,z)=>new V3(cx+x,y,cz+z); const Ps=[];
-  const E=[p(-ex,y0,ez),p(ex,y0,ez),p(ex,y0,-ez),p(-ex,y0,-ez)], I=[p(-ix,y1,iz),p(ix,y1,iz),p(ix,y1,-iz),p(-ix,y1,-iz)];
-  for(let k=0;k<4;k++){ const k2=(k+1)%4; Ps.push(roofPatch(E[k],E[k2],I[k2],I[k],o)); }
-  for(const P of Ps){ capLine(P,0,0,ix>0?1:0.97,o.capW||0.26,o.capH||0.22,7,o.capKey||'roofDark'); if(!o.noOni) onigawara(P(0,0).add(new V3(0,0.05,0)),o.oni||1,o.capKey||'roofDark'); }
-  if(ix>0||iz>0) beam(o.capKey||'roofDark',p(-ix,y1+0.08,0),p(ix,y1+0.08,0),(o.capW||0.26)*1.4,(o.capH||0.22)*1.3);
-  return Ps;
-}
-function irimoya(x,y,z,w,d,h,o={}){
-  const hw=w/2,hd=d/2,a=o.inset??hd*0.42,h1=h*(a/hd),ov=o.verge??0.35;
-  const p=(px,py,pz)=>o.alongZ?new V3(x+pz,y+py,z+px):new V3(x+px,y+py,z+pz);
-  const oo=Object.assign({sag:0.3,lift:0.35},o);
-  const Pf=roofPatch(p(-hw,0,hd),p(hw,0,hd),p(hw-a,h1,hd-a),p(-hw+a,h1,hd-a),oo);
-  const Pb=roofPatch(p(hw,0,-hd),p(-hw,0,-hd),p(-hw+a,h1,-hd+a),p(hw-a,h1,-hd+a),oo);
-  const Pr=roofPatch(p(hw,0,hd),p(hw,0,-hd),p(hw-a,h1,-hd+a),p(hw-a,h1,hd-a),oo);
-  const Pl=roofPatch(p(-hw,0,-hd),p(-hw,0,hd),p(-hw+a,h1,hd-a),p(-hw+a,h1,-hd+a),oo);
-  const ck=o.capKey||'roofDark';
-  for(const P of [Pf,Pb,Pr,Pl]){ capLine(P,0,0,1,0.24,0.2,6,ck); onigawara(P(0,0).add(new V3(0,0.05,0)),1,ck); }
-  if(h-h1>0.05){
-    const gs=Object.assign({},oo,{sag:oo.sag*0.5,lift:0.06,rafters:0});
-    roofPatch(p(-hw+a-ov,h1,hd-a),p(hw-a+ov,h1,hd-a),p(hw-a+ov,h,0),p(-hw+a-ov,h,0),gs);
-    roofPatch(p(hw-a+ov,h1,-hd+a),p(-hw+a-ov,h1,-hd+a),p(-hw+a-ov,h,0),p(hw-a+ov,h,0),gs);
-    for(const s of [-1,1]){
-      const g0=p(s*(hw-a),h1-0.05,-(hd-a)), g1=p(s*(hw-a),h1-0.05,hd-a), g2=p(s*(hw-a),h-0.05,0);
-      const tri=new THREE.BufferGeometry(); tri.setAttribute('position',new THREE.Float32BufferAttribute([g0.x,g0.y,g0.z,g1.x,g1.y,g1.z,g2.x,g2.y,g2.z],3)); tri.computeVertexNormals();
-      mesh(tri,o.gableMat||M.plaster,[0,0,0]).material.side=THREE.DoubleSide;
-      for(const t of [-1,1]) beam('woodDark',p(s*(hw-a+ov),h1-0.02,t*(hd-a)),p(s*(hw-a+ov),h+0.02,0),0.08,0.3);
-    }
-  }
-  const r0=p(-hw+a-ov,h+0.05,0), r1=p(hw-a+ov,h+0.05,0); beam(ck,r0,r1,0.42,0.42); onigawara(r0.clone().add(new V3(0,0.15,0)),1.6,ck); onigawara(r1.clone().add(new V3(0,0.15,0)),1.6,ck);
-}
-function flushRoofs(){
-  const mk=(d,withT)=>{ const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(d.p,3)); if(withT) g.setAttribute('aT',new THREE.Float32BufferAttribute(d.t,2)); g.setIndex(d.i); g.computeVertexNormals(); return g; };
-  for(const k in RB){ const b=RB[k];
-    const top=new THREE.Mesh(mk(b.top,true),M['roof_'+k]); top.castShadow=top.receiveShadow=true; scene.add(top);
-    const bot=new THREE.Mesh(mk(b.bot,false),M.soffit); bot.receiveShadow=true; scene.add(bot);
-    const fas=new THREE.Mesh(mk(b.fas,false),M['fas_'+k]||M.woodDark); fas.receiveShadow=true; fas.castShadow=true; scene.add(fas); }
-  for(const r of RAFT){ for(let i=0;i<=r.n;i++){ const u=(i+0.5)/(r.n+1); const a=r.P(u,0), b=r.P(u,r.v1); a.y-=r.th+0.07; b.y-=r.th+0.07; beam(r.key,a,b,0.07,0.09); } }
-}
-M.woodDark.side=THREE.DoubleSide;
-
 /* ---------------- sky, light, fog ---------------- */
 const SUN_DIR=new THREE.Vector3(0.35,0.78,0.52).normalize();
 const skyU={top:{value:new THREE.Color('#4f86cc')},mid:{value:new THREE.Color('#9fbfe0')},bot:{value:new THREE.Color('#dfe3dc')},
@@ -589,24 +510,12 @@ function post(key,x,z,y0,y1,r){ (CYL[key]??=[]).push({p:[x,(y0+y1)/2,z],s:[r,y1-
 
 /* ---------------- extra materials for the temple and the streets ---------------- */
 Object.assign(M,{
-  verm:std('#b5432b',{roughness:.7}), vermD:std('#8a2e20',{roughness:.75}), woodOld:std('#75614c',{roughness:.9}), hinoki:std('#a08a68',{roughness:.85}),
-  roof_bark:std('#5a4636',{roughness:.92,side:THREE.DoubleSide}), fas_bark:std('#3d3027',{roughness:.9}), gold:std('#d8b24a',{roughness:.35,metalness:.8}),
-  machi:std('#6a5240',{roughness:.85}), kabeO:std('#c9b58c',{roughness:.95}), kabeW:std('#e4dccb',{roughness:.95}), kabeD:std('#5c4636',{roughness:.9}),
-  shopIn:std('#3a2c20',{roughness:.9,emissive:new THREE.Color('#ff9a48'),emissiveIntensity:0}), nio:std('#7a4030',{roughness:.8}), bib:std('#c22a22',{roughness:.9}),
+  gold:std('#d8b24a',{roughness:.35,metalness:.8}),
+  kabeO:std('#c9b58c',{roughness:.95}), kabeW:std('#e4dccb',{roughness:.95}),
+  nio:std('#7a4030',{roughness:.8}), bib:std('#c22a22',{roughness:.9}),
   far:std('#9aa0a4',{roughness:1,fog:false}), tower:std('#f2f0ea',{roughness:.6,fog:false}), towerRed:std('#d8482a',{roughness:.6,fog:false}),
 });
-patchMat(M.verm,{emissive:`totalEmissiveRadiance+=diffuseColor.rgb*uNight*0.3;`,color:`diffuseColor.rgb*=0.86+0.2*fbm(vW*2.0)+0.05*vnoise(vW*30.0);`,snow:[0.7,0.95,0.9]});
-patchMat(M.vermD,{color:`float lt=step(0.5,fract(${FU}/0.16)); float aa=clamp(1.5-fwidth(${FU}/0.16)*1.5,0.,1.); diffuseColor.rgb*=mix(1.0,0.55+0.45*lt,aa);`,snow:[0.7,0.95,0.9]});
-patchMat(M.woodOld,{color:`diffuseColor.rgb*=0.78+0.44*fbm(vec3(vW.x*1.5,vW.y*9.0,vW.z*1.5)+vec3(vW.z*3.0,0.,vW.x*3.0));`,snow:[0.7,0.95,0.9],emissive:`totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.82,0.6)*uNight*0.3;`});
-patchMat(M.hinoki,{color:`float bi=floor(vW.x/0.42), bd=fract(vW.x/0.42); float aa=clamp(1.5-fwidth(vW.x/0.42)*1.5,0.,1.);
-  diffuseColor.rgb*=(0.84+0.26*hash3(vec3(bi,1.,2.))*aa)*(1.0-0.35*(1.0-smoothstep(0.0,0.05,bd))*aa)*(0.9+0.15*fbm(vec3(vW.x*8.0,vW.y,vW.z*0.6)));`,snow:[0.6,0.9,0.85]});
-patchMat(M.roof_bark,{vHead:'attribute vec2 aT; varying vec2 vT;',vBegin:'vT=aT;',fHead:'varying vec2 vT;',snow:[0.25,0.5,1.0],
-  color:`float lay=fract(vT.y*5.0); diffuseColor.rgb*=0.84+0.14*lay; diffuseColor.rgb*=0.8+0.35*fbm(vW*0.9);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.2,0.26,0.15),smoothstep(0.5,0.8,fbm(vW*0.35+4.0))*0.35);`,emissive:`totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.85,0.65)*uNight*0.22;`});
-patchMat(M.machi,{color:`float lt=step(0.42,fract(${FU}/0.12)); float aa=clamp(1.5-fwidth(${FU}/0.12)*1.5,0.,1.); float side=1.0-step(0.5,abs(vWN.y));
-  diffuseColor.rgb*=mix(1.0,0.62+0.38*lt,aa*side)*(0.85+0.25*fbm(vW*1.3));`,snow:[0.7,0.95,0.9]});
 for(const k of ['kabeO','kabeW']) patchMat(M[k],{color:`diffuseColor.rgb*=0.9+0.12*fbm(vW*1.7);`,emissive:`totalEmissiveRadiance+=diffuseColor.rgb*uNight*0.1;`});
-woodGrain(M.kabeD,0.2);
 patchMat(M.far,{noSnow:true,color:`diffuseColor.rgb*=0.75+0.4*hash3(floor(vW*0.05)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.62,0.68,0.72),0.45)*(1.0-0.8*uNight)+vec3(0.9,0.75,0.5)*uNight*0.25*step(0.6,hash3(floor(vW*0.11)));`});
 const chochinMat=patchMat(std('#ffffff',{roughness:.8}),{noSnow:true,emissive:`totalEmissiveRadiance+=diffuseColor.rgb*(uNight*1.8+uDusk*0.8);`});
 const norenMat=patchMat(std('#ffffff',{roughness:.95,side:THREE.DoubleSide}),{noSnow:true,sway:'0.02',color:`diffuseColor.rgb*=0.9+0.15*vnoise(vW*9.0);`});
@@ -691,145 +600,42 @@ stairs(6,24,3.4,19,24,10.5,2.8); stairs(200,-1,13,202,-9,18,2.2); stairs(221,99,
 const clickables=[], HEDGES=[], BLD=[];
 function tag(obj,hs){ obj.traverse(o=>{o.userData.hs=hs;}); clickables.push(obj); return obj; }
 function proxy(hs,x0,x1,y0,y1,z0,z1){ const m=new THREE.Mesh(G.box,new THREE.MeshBasicMaterial({visible:false})); m.scale.set(Math.abs(x1-x0),y1-y0,Math.abs(z1-z0)); m.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2); m.userData.hs=hs; scene.add(m); clickables.push(m); return m; }
-function rail(ax,az,bx_,bz,y,key='woodOld',h=1.05){ const L=Math.hypot(bx_-ax,bz-az), n=Math.max(1,Math.round(L/1.6));
-  for(let i=0;i<=n;i++){ const t=i/n, px=ax+(bx_-ax)*t, pz=az+(bz-az)*t; bx(key,px-0.07,px+0.07,y,y+h+0.1,pz-0.07,pz+0.07); }
-  for(const yy of [h,h*0.6,h*0.25]) beam(key,new V3(ax,y+yy,az),new V3(bx_,y+yy,bz),0.07,0.09); }
-// a hall: stone base, posts, plaster panels, bracket band and a curved roof. alongZ = ridge runs north-south; fs = which long side is the front
-function hall(o){
-  const {x,z,y,w,d}=o, az=!!o.alongZ, h=o.h||4, k=o.wall||'verm', hw=w/2, hd=d/2, ev=o.eave??1.9, rh=o.rh||h*0.95, fs=o.fs||1, bh=o.base??0.7;
-  const L=(u,v)=>az?[x+v,z+u]:[x+u,z+v];
-  const B=(key,u0,u1,y0,y1,v0,v1)=>{ const a=L(u0,v0), b=L(u1,v1); bx(key,a[0],b[0],y+y0,y+y1,a[1],b[1]); };
-  { const a=L(-hw-1.2,-hd-1.2), b=L(hw+1.2,hd+1.2); BLD.push([Math.min(a[0],b[0]),Math.max(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[1],b[1])]); }
-  B('granite',-hw-1.2,hw+1.2,-0.4,bh,-hd-1.2,hd+1.2);
-  for(let i=1;i<=2;i++) B('granite',-1.8,1.8,-0.4,bh-i*0.24,fs*(hd+1.2),fs*(hd+1.2+i*0.34));
-  const nu=o.bu||Math.max(2,Math.round(w/3.2)), nv=o.bv||Math.max(2,Math.round(d/3.2));
-  for(let i=0;i<=nu;i++) for(let j=0;j<=nv;j++) if(i===0||i===nu||j===0||j===nv){ const p=L(-hw+w*i/nu,-hd+d*j/nv); post(k,p[0],p[1],y+bh,y+bh+h,o.pr||0.2); }
-  B(o.panel||'plaster',-hw+0.1,hw-0.1,bh,bh+h-0.1,-hd+0.1,hd-0.1);
-  B(k,-hw-0.08,hw+0.08,bh+h-0.6,bh+h-0.36,-hd-0.08,hd+0.08); B(k,-hw-0.06,hw+0.06,bh+0.95,bh+1.12,-hd-0.06,hd+0.06); B(k,-hw-0.06,hw+0.06,bh,bh+0.16,-hd-0.06,hd+0.06);
-  for(let i=0;i<nu;i++){ const u0=-hw+w*i/nu+0.28, u1=-hw+w*(i+1)/nu-0.28; if(o.doors==='mid'&&(i===0||i===nu-1)) continue; B(o.door||'vermD',u0,u1,bh+0.18,bh+h-0.66,fs*(hd-0.05),fs*(hd+0.07)); }
-  B(o.kumi||'plaster',-hw-0.35,hw+0.35,bh+h,bh+h+0.5,-hd-0.35,hd+0.35); B(k,-hw-0.5,hw+0.5,bh+h+0.5,bh+h+0.68,-hd-0.5,hd+0.5);
-  if(o.veranda){ B('woodOld',-hw-1.1,hw+1.1,bh-0.14,bh,-hd-1.1,hd+1.1); }
-  const ry=y+bh+h+0.62, rb=o.roof||'tile', ro={b:rb,th:rb==='bark'?0.42:0.22,rafters:o.rafters??Math.round(w*0.9),raftKey:k,sag:o.sag??0.45,lift:o.lift??0.5,alongZ:az,capKey:rb==='bark'?'fas_bark':'roofDark'};
-  if(o.type==='hip'){ const ex=az?hd+ev:hw+ev, ez=az?hw+ev:hd+ev, r=(az?hw:hw)*0.5; const Ps=hipRoof(x,z,ry,ex,ez,ry+rh,az?0:r,az?r:0,ro);
-    if(az) beam(ro.capKey,new V3(x,ry+rh+0.08,z-r),new V3(x,ry+rh+0.08,z+r),0.38,0.3); }
-  else irimoya(x,ry,z,w+ev*2,d+ev*2,rh,Object.assign({inset:o.inset},ro));
-  if(o.kohai){ const kw=o.kohai, e0=fs*(hd+ev-0.2), e1=fs*(hd+ev+2.6); const P=(u,yy,v)=>{ const q=L(u,v); return new V3(q[0],y+yy,q[1]); };
-    for(const s of [-1,1]){ const q=L(s*kw/2,fs*(hd+ev+2.2)); post(k,q[0],q[1],y-0.2,y+bh+h-0.5,0.17); }
-    roofPatch(P(-kw/2-0.7,bh+h-0.45,e1),P(kw/2+0.7,bh+h-0.45,e1),P(kw/2+0.7,bh+h+0.55,e0-1.4),P(-kw/2-0.7,bh+h+0.55,e0-1.4),{b:rb,th:ro.th,sag:0.12,lift:0.3,nu:8,nv:4}); }
-  if(o.hs){ const a=L(-hw,-hd), b=L(hw,hd); proxy(o.hs,a[0],b[0],y,y+bh+h+rh,a[1],b[1]); }
-  return {ry,L,B};
-}
-// 多重塔: square storeys with deep eaves and a bronze 相輪
-function pagoda(x,z,y,o={}){
-  const n=o.n||3, s=o.s||1, k=o.wall||'verm', rb=o.roof||'tile', ck=rb==='bark'?'fas_bark':'roofDark'; let w=(o.w||8.4)*s, yy=y+0.9*s;
-  bx('granite',x-w/2-1.4*s,x+w/2+1.4*s,y-0.5,yy,z-w/2-1.4*s,z+w/2+1.4*s); BLD.push([x-w/2-2,x+w/2+2,z-w/2-2,z+w/2+2]);
-  for(let i=0;i<n;i++){ const hw=w/2, hh=(i===0?4.3:2.9)*s;
-    bx(o.panel||'plaster',x-hw+0.1,x+hw-0.1,yy,yy+hh,z-hw+0.1,z+hw-0.1);
-    for(const a of [-1,-0.34,0.34,1]) for(const b of [-1,-0.34,0.34,1]) if(Math.abs(a)===1||Math.abs(b)===1) post(k,x+a*hw,z+b*hw,yy,yy+hh,0.2*s);
-    bx(k,x-hw-0.06,x+hw+0.06,yy+hh-0.5*s,yy+hh-0.3*s,z-hw-0.06,z+hw+0.06); bx(k,x-hw-0.06,x+hw+0.06,yy+0.9*s,yy+1.05*s,z-hw-0.06,z+hw+0.06);
-    bx(o.door||'vermD',x-hw*0.3,x+hw*0.3,yy+0.1,yy+hh-0.55*s,z-hw-0.05,z+hw+0.05); bx(o.door||'vermD',x-hw-0.05,x+hw+0.05,yy+0.1,yy+hh-0.55*s,z-hw*0.3,z+hw*0.3);
-    if(i>0){ const e=hw+0.9*s; bx(k,x-e,x+e,yy-0.14,yy,z-e,z+e); for(const [a,b,c,d] of [[-e,-e,e,-e],[e,-e,e,e],[e,e,-e,e],[-e,e,-e,-e]]) rail(x+a,z+b,x+c,z+d,yy,k,0.7*s); }
-    bx(o.kumi||'plaster',x-hw-0.4*s,x+hw+0.4*s,yy+hh,yy+hh+0.5*s,z-hw-0.4*s,z+hw+0.4*s); bx(k,x-hw-0.6*s,x+hw+0.6*s,yy+hh+0.5*s,yy+hh+0.66*s,z-hw-0.6*s,z+hw+0.6*s);
-    const ey=yy+hh+0.6*s, ex=hw+3.3*s*(1-0.05*i), last=i===n-1, w2=w*(o.taper||0.86);
-    hipRoof(x,z,ey,ex,ex,ey+(last?3.2:1.75)*s,last?0:w2/2+0.25,last?0:w2/2+0.25,{b:rb,th:(rb==='bark'?0.4:0.22)*Math.max(0.7,s),sag:0.35*s,lift:0.75*s,nu:10,nv:6,rafters:16,raftKey:k,capKey:ck,noOni:s<0.7});
-    yy=ey+(last?3.2:1.25)*s; w=w2; }
-  bx('bronze',x-0.7*s,x+0.7*s,yy-0.1,yy+0.5*s,z-0.7*s,z+0.7*s); post('bronze',x,z,yy,yy+8.6*s,0.13*s);
-  for(let i=0;i<9;i++) (CYL.bronze??=[]).push({p:[x,yy+(1.6+i*0.62)*s,z],s:[(0.62-0.03*i)*s,0.13*s,(0.62-0.03*i)*s]});
-  mesh(G.sph,M.gold,[x,yy+8.7*s,z],[0.22*s,0.34*s,0.22*s]);
-  if(o.hs) proxy(o.hs,x-w,x+w,y,yy+6*s,z-w,z+w);
-  return yy+8.9*s;
-}
-const stoneLantern=(x,z,s=1)=>{ const y=H(x,z); post('granite',x,z,y,y+1.3*s,0.13*s); bx('granite',x-0.3*s,x+0.3*s,y,y+0.18*s,z-0.3*s,z+0.3*s); bx('granite',x-0.24*s,x+0.24*s,y+1.3*s,y+1.42*s,z-0.24*s,z+0.24*s);
-  bx('lampGlow',x-0.15*s,x+0.15*s,y+1.42*s,y+1.74*s,z-0.15*s,z+0.15*s); bx('granite',x-0.36*s,x+0.36*s,y+1.74*s,y+1.9*s,z-0.36*s,z+0.36*s); bx('granite',x-0.12*s,x+0.12*s,y+1.9*s,y+2.1*s,z-0.12*s,z+0.12*s); };
+/* ---------------- materials of the models: shared by name, the first file that has a texture provides it ---------------- */
+const SHARED={};
+const LOOK={ shop:{noSnow:true,emissive:'totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.8,0.55)*(0.22+0.5*uDusk+1.3*uNight);'}, hiwada:{snow:[0.45,0.8,1]}, tile:{snow:[0.3,0.6,1]}, wood:{snow:[0.6,0.95,0.6]}, granite:{snow:[0.6,0.95,0.6]},
+  verm:{snow:[0.7,0.95,0.9],color:'diffuseColor.rgb*=0.88+0.2*fbm(vW*2.0);',emissive:'totalEmissiveRadiance+=diffuseColor.rgb*uNight*0.3;'}, plaster:{noSnow:true,emissive:'totalEmissiveRadiance+=diffuseColor.rgb*uNight*0.08;'} };
+function adopt(root){ root.traverse(o=>{ if(!o.isMesh) return; o.castShadow=o.receiveShadow=true; const m=o.material;
+  if(m.name==='lamp'){ o.material=M.lampGlow; return; }      // lanterns light up with the others
+  if(!SHARED[m.name]){ SHARED[m.name]=m; for(const k of ['map','normalMap']) if(m[k]) m[k].anisotropy=8; patchMat(m,LOOK[m.name]||{noSnow:true}); }
+  o.material=SHARED[m.name]; }); return root; }
+for(const n of ['butai','precinct','town']) adopt(MODEL[n].scene);
+const SOLID=[...SITE.butai.colliders,...SITE.precinct.colliders];      // what the traveller cannot walk through: [x0,x1,z0,z1,y0,y1]
+/* near and far version of many equal models, instanced. items: {v,x,y,z,m} */
+const LODS=[];
+function lodSet(model,prefix,items,lim,color){ const parts={}, re=new RegExp(prefix+'(\\d+_(?:near|far))');
+  model.scene.traverse(o=>{ if(!o.isMesh) return; const k=((o.name+' '+o.parent.name).match(re)||[])[1]; if(!k) return;
+    const im=new THREE.InstancedMesh(o.geometry,o.material,Math.max(1,items.length)); im.setColorAt(0,_c.set('#ffffff')); im.castShadow=im.receiveShadow=true; im.frustumCulled=false; scene.add(im); (parts[k]??=[]).push(im); });
+  const set={parts,items,lim,color,key:null}; LODS.push(set); return set; }
+// sorts the items into near and far; redone when one changes sides, or for a new season. color(im,item) sets _c, or returns false to leave the part out
+function placeLods(force){ const cp=camera.position; for(const L of LODS){ const d2=(quality==='high'?L.lim:L.lim*0.6)**2, near=L.items.map(t=>(t.x-cp.x)**2+(t.y+2-cp.y)**2+(t.z-cp.z)**2<d2), key=near.map(Number).join('');
+  if(key===L.key&&!force) continue; L.key=key; const n=new Map();
+  L.items.forEach((t,i)=>{ for(const im of L.parts[t.v+(near[i]?'_near':'_far')]){ if(L.color(im,t)===false) continue; const q=n.get(im)||0; n.set(im,q+1); im.setMatrixAt(q,t.m); im.setColorAt(q,_c); } });
+  for(const k in L.parts) for(const im of L.parts[k]){ im.count=n.get(im)||0; im.instanceMatrix.needsUpdate=im.instanceColor.needsUpdate=true; } renderer.shadowMap.needsUpdate=true; } }
 
-/* ================= 仁王門 (楼門, faces west) ================= */
-{
-  const x=5.5, z=0, y=4.2, k='verm';
-  bx('granite',x-3.4,x+3.4,y-0.4,y+0.4,z-6,z+6); BLD.push([x-4,x+4,z-7,z+7]);
-  const us=[-5,-1.75,1.75,5], vs=[-2.5,0,2.5];
-  for(const u of us) for(const v of vs) post(k,x+v,z+u,y+0.4,y+5.6,0.3);
-  for(const s of [-1,1]){ bx('plaster',x-2.4,x+2.4,y+0.4,y+5.2,z+s*5-0.1,z+s*5+0.1); bx('plaster',x-0.1,x+0.1,y+0.4,y+5.2,z+s*1.85,z+s*4.9);
-    for(let i=0;i<8;i++){ const zz=z+s*(2.05+i*0.38); bx('vermD',x-2.56,x-2.44,y+0.4,y+4.3,zz-0.05,zz+0.05); }
-    bx(k,x-2.6,x-2.4,y+4.3,y+4.5,z+s*1.75,z+s*5); bx(k,x-2.6,x-2.4,y+1.3,y+1.45,z+s*1.75,z+s*5);
-    // 仁王像
-    const g=new THREE.Group(); g.position.set(x-1.3,y+0.4,z+s*3.4); scene.add(g);
-    mesh(G.box,M.nio,[0,1.5,0],[0.95,1.9,1.2],[0,0,0],g); mesh(G.sph,M.nio,[0,2.95,0],[0.42,0.48,0.42],[0,0,0],g); mesh(G.box,M.nio,[-0.25,2.1,s*0.75],[0.3,0.3,1.0],[s*0.6,0,0],g); mesh(G.box,M.nio,[0,0.3,0],[1.2,0.6,1.5],[0,0,0],g); }
-  bx(k,x-2.7,x+2.7,y+5.1,y+5.4,z-5.2,z+5.2);
-  bx('plaster',x-3.0,x+3.0,y+5.6,y+6.15,z-5.5,z+5.5); bx(k,x-3.7,x+3.7,y+6.15,y+6.4,z-6.2,z+6.2);
-  for(const [a,b,c,d] of [[-3.7,-6.2,3.7,-6.2],[3.7,-6.2,3.7,6.2],[3.7,6.2,-3.7,6.2],[-3.7,6.2,-3.7,-6.2]]) rail(x+a,z+b,x+c,z+d,y+6.4,k,0.8);
-  for(const u of us) for(const v of [-2.2,2.2]) post(k,x+v,z+u*0.94,y+6.4,y+9.6,0.24);
-  bx('plaster',x-2.1,x+2.1,y+6.4,y+9.5,z-4.6,z+4.6); bx(k,x-2.3,x+2.3,y+9.0,y+9.25,z-4.8,z+4.8);
-  for(let i=0;i<3;i++) bx('vermD',x-2.26,x+2.26,y+6.6,y+8.9,z-4.2+i*3.1,z-2+i*3.1);
-  bx('woodDark',x-2.5,x-2.3,y+7.3,y+8.5,z-0.8,z+0.8); bx('gold',x-2.53,x-2.5,y+7.4,y+8.4,z-0.7,z+0.7);
-  bx('plaster',x-2.6,x+2.6,y+9.6,y+10.15,z-5.1,z+5.1); bx(k,x-2.9,x+2.9,y+10.15,y+10.35,z-5.4,z+5.4);
-  irimoya(x,y+10.3,z,15,10.4,3.5,{alongZ:true,b:'bark',th:0.45,rafters:16,raftKey:k,sag:0.5,lift:0.65,capKey:'fas_bark'});
-  proxy('niomon',x-3,x+3,y,y+14,z-5.5,z+5.5);
-  // 狛犬 (both with open mouths) and stone lanterns at the foot of the steps
-  for(const s of [-1,1]){ const px=-17, pz=s*8.2; bx('granite',px-0.7,px+0.7,0,1.5,pz-1,pz+1); bx('stone',px-0.35,px+0.35,1.5,2.35,pz-0.75,pz+0.5); mesh(G.sph,M.stone,[px-0.1,2.55,pz-0.45*1],[0.38,0.4,0.42]); stoneLantern(-22,s*10.5,1.5); }
-}
-/* 西門 (faces west over the city), 鐘楼, 三重塔 */
-{ const x=26, z=24, y=10.5, k='verm';
-  bx('granite',x-3,x+3,y-0.4,y+0.5,z-5.2,z+5.2); BLD.push([x-4,x+4,z-6,z+6]);
-  for(const u of [-4.2,-1.5,1.5,4.2]) for(const v of [-2.1,0,2.1]) post(k,x+v,z+u,y+0.5,y+4.4,0.24);
-  for(const s of [-1,1]){ bx('plaster',x-0.08,x+0.08,y+0.5,y+4.1,z+s*1.6,z+s*4.1); bx('plaster',x-2,x+2,y+0.5,y+4.1,z+s*4.2-0.08,z+s*4.2+0.08); for(let i=0;i<6;i++){ const zz=z+s*(1.8+i*0.4); bx('vermD',x-2.16,x-2.06,y+0.5,y+3.4,zz-0.05,zz+0.05); } }
-  bx(k,x-2.3,x+2.3,y+3.9,y+4.15,z-4.4,z+4.4); bx('plaster',x-2.5,x+2.5,y+4.4,y+4.9,z-4.6,z+4.6); bx(k,x-2.8,x+2.8,y+4.9,y+5.08,z-4.9,z+4.9);
-  irimoya(x,y+5.05,z,12.6,8.6,3.0,{alongZ:true,b:'bark',th:0.42,rafters:14,raftKey:k,inset:1.3,sag:0.4,lift:0.55,capKey:'fas_bark'});
-  for(const s of [-1,1]) post(k,x-5.6,z+s*2.1,y-0.6,y+3.9,0.18);
-  roofPatch(new V3(x-6.6,y+4.0,z+3),new V3(x-6.6,y+4.0,z-3),new V3(x-3.6,y+5.1,z-3),new V3(x-3.6,y+5.1,z+3),{b:'bark',th:0.4,sag:0.1,lift:0.3,nu:8,nv:4});
-  proxy('saimon',x-3,x+3,y,y+8,z-4.5,z+4.5);
-}
-{ const x=31, z=-17, y=8;
-  bx('ashlar',x-3,x+3,y-0.4,y+1.1,z-2.6,z+2.6); BLD.push([x-4,x+4,z-4,z+4]);
-  for(const u of [-2.2,0,2.2]) for(const v of [-1.8,1.8]) post('verm',x+u,z+v,y+1.1,y+4.9,0.2);
-  bx('verm',x-2.4,x+2.4,y+4.4,y+4.65,z-2,z+2); bx('plaster',x-2.5,x+2.5,y+4.9,y+5.3,z-2.1,z+2.1);
-  irimoya(x,y+5.3,z,8,6.6,2.4,{b:'tile',inset:0.9,rafters:10,raftKey:'verm',sag:0.3,lift:0.45});
-  post('bronze',x,z,y+2.3,y+3.9,0.72); mesh(G.sph,M.bronze,[x,y+3.9,z],[0.72,0.5,0.72]); post('woodDark',x,z,y+4.2,y+4.6,0.08);
-  beam('woodOld',new V3(x+1,y+3.0,z),new V3(x+3.2,y+3.3,z),0.16,0.16);
-  proxy('saimon',x-2.6,x+2.6,y,y+8,z-2.2,z+2.2);
-}
-const SANJU_TOP=pagoda(52,24,10.5,{s:1.08,hs:'sanju'});
-/* 随求堂, 経堂, 開山堂 (田村堂), 朝倉堂 */
-hall({x:74,z:-13,y:11,w:13,d:11,h:4.2,wall:'woodDark',door:'woodDark',roof:'tile',fs:1,kohai:5,hs:'zuigu',veranda:true});
-hall({x:80,z:26,y:11.2,w:16,d:11.5,h:4.4,roof:'tile',fs:-1,hs:'kyodo',doors:'mid'});
-hall({x:104,z:26.5,y:11.2,w:10,d:9.5,h:4,roof:'bark',fs:-1,hs:'kyodo'});
-hall({x:143,z:9,y:12,w:12,d:9,h:3.8,wall:'woodOld',door:'woodDark',roof:'tile',fs:1});
-// 拝観受付 (ticket office) before the 轟門
-hall({x:117,z:-2,y:11.6,w:6,d:3.4,h:2.6,base:0.3,wall:'woodDark',door:'kabeO',roof:'tile',fs:1,eave:1,rh:1.5,rafters:0});
-/* 轟門 with the 轟橋 and the owl basin, and the roofed corridor to the 本堂 */
-{ const x=130, z=28, y=12, k='verm';
-  bx('granite',x-3.2,x+3.2,y-0.4,y+0.4,z-5.6,z+5.6); BLD.push([x-4,x+34,z-6,z+6]);
-  for(const u of [-4.6,-1.7,1.7,4.6]) for(const v of [-2.3,0,2.3]) post(k,x+v,z+u,y+0.4,y+4.6,0.26);
-  for(const s of [-1,1]){ bx('plaster',x-2.2,x+2.2,y+0.4,y+4.3,z+s*4.6-0.08,z+s*4.6+0.08); bx('plaster',x-0.08,x+0.08,y+0.4,y+4.3,z+s*1.8,z+s*4.5); for(let i=0;i<6;i++){ const zz=z+s*(2+i*0.42); bx('vermD',x-2.36,x-2.26,y+0.4,y+3.5,zz-0.05,zz+0.05); } }
-  bx(k,x-2.5,x+2.5,y+4.1,y+4.35,z-4.8,z+4.8); bx('plaster',x-2.7,x+2.7,y+4.6,y+5.1,z-5,z+5); bx(k,x-3,x+3,y+5.1,y+5.28,z-5.3,z+5.3);
-  irimoya(x,y+5.25,z,13.6,9.4,3.1,{alongZ:true,b:'tile',rafters:14,raftKey:k,inset:1.2,sag:0.4,lift:0.55});
-  bx('woodDark',x-2.75,x-2.55,y+5.5,y+6.5,z-1.1,z+1.1); bx('gold',x-2.78,x-2.75,y+5.6,y+6.4,z-1,z+1);
-  proxy('todoroki',x-3,x+3,y,y+9,z-5,z+5);
-  bx('granite',x-8.4,x-3.3,y-0.5,y+0.14,z-2.2,z+2.2); for(const s of [-1,1]){ bx('granite',x-8.4,x-3.3,y+0.14,y+0.75,z+s*2.2-0.14,z+s*2.2+0.14); for(const xx of [x-8.3,x-5.9,x-3.5]) bx('granite',xx-0.16,xx+0.16,y+0.14,y+1.05,z+s*2.2-0.16,z+s*2.2+0.16); }
-  // 梟の手水鉢
-  bx('stone',x-7.6,x-6.6,y-0.1,y+0.5,z-7.6,z-6.6); bx('granite',x-7.75,x-6.45,y+0.5,y+0.95,z-7.75,z-6.45); bx('glass',x-7.55,x-6.65,y+0.92,y+0.97,z-7.55,z-6.65);
-  // 回廊
-  for(let xx=x+4.5;xx<x+32;xx+=3.4) for(const s of [-1,1]) post(k,xx,z+s*2.1,y,y+4.2,0.17);
-  bx('woodOld',x+3.2,x+18,y+0.1,y+0.42,z-2.3,z+2.3); bx('woodOld',x+18,x+33,y+0.55,y+0.9,z-2.3,z+2.3); bx('woodOld',x+17.6,x+18.2,y+0.3,y+0.7,z-2.3,z+2.3);
-  for(const s of [-1,1]){ bx(k,x+4,x+33,y+3.9,y+4.12,z+s*2.1-0.1,z+s*2.1+0.1); rail(x+4.5,z+s*2.1,x+32.5,z+s*2.1,y+0.9,k,0.75); }
-  irimoya(x+18.5,y+4.25,z,30,6.2,1.5,{b:'tile',inset:0.5,rafters:26,raftKey:k,sag:0.15,lift:0.2});
-}
+/* ================= the buildings of the precinct (blender/precinct.py) ================= */
+{ const zone={niomon:'niomon',umatodome:'niomon',saimon:'saimon',shoro:'saimon',sanju:'sanju',zuigu:'zuigu',kyodo:'kyodo',kaisan:'kyodo',todoroki:'todoroki',jishu:'jishu',shaka:'okunoin',amida:'okunoin',okunoin:'okunoin',otowa:'otowa',koyasu:'koyasu'};
+  for(const o of [...MODEL.precinct.scene.children]){ if(o.name==='toro') continue; scene.add(o); o.updateMatrixWorld(true);
+    if(zone[o.name]){ const b=new THREE.Box3().setFromObject(o); proxy(zone[o.name],b.min.x+1.5,b.max.x-1.5,b.min.y,b.max.y-1,b.min.z+1.5,b.max.z-1.5); } }      // a plain box to click on
+  for(const d of SITE.precinct.decks) BLD.push(d.slice(0,4)); BLD.push([133,164,22,34],[217,252,47,77],[203,221,74,89],[-38.5,-25.5,-27,-19]); }
+// 仁王像 in the side bays of the gate, 狛犬 and lanterns at the foot of the steps
+for(const s of [-1,1]){ const g=new THREE.Group(); g.position.set(4.2,4.6,s*3.4); scene.add(g);
+  mesh(G.box,M.nio,[0,1.5,0],[0.95,1.9,1.2],[0,0,0],g); mesh(G.sph,M.nio,[0,2.95,0],[0.42,0.48,0.42],[0,0,0],g); mesh(G.box,M.nio,[-0.25,2.1,s*0.75],[0.3,0.3,1.0],[s*0.6,0,0],g); mesh(G.box,M.nio,[0,0.3,0],[1.2,0.6,1.5],[0,0,0],g);
+  const px=-17, pz=s*8.2; bx('granite',px-0.7,px+0.7,0,1.5,pz-1,pz+1); bx('stone',px-0.35,px+0.35,1.5,2.35,pz-0.75,pz+0.5); mesh(G.sph,M.stone,[px-0.1,2.55,pz-0.45],[0.38,0.4,0.42]); SOLID.push([px-0.7,px+0.7,pz-1,pz+1,0,2.5]); }
+const LANTERNS=[[-22,10.5,1.5],[-22,-10.5,1.5]];
 
 /* ================= 本堂 and the 舞台 (国宝, 1633) ================= */
-function kake(xs,zs,deckY,has,key='woodOld',r=0.33){
-  const top=deckY-0.25, G0=(x,z)=>H(x,z)-0.4;
-  for(const x of xs) for(const z of zs) if(has(x,z)){ const g=G0(x,z); if(g<top-0.6){ post(key,x,z,g,top,r); bx('granite',x-r-0.12,x+r+0.12,g+0.2,g+0.5,z-r-0.12,z+r+0.12); } }
-  for(let lv=0;lv<7;lv++){ const yy=top-0.75-lv*2.35;
-    for(const z of zs){ let run=null; for(let i=0;i<=xs.length;i++){ const ok=i<xs.length&&has(xs[i],z)&&G0(xs[i],z)<yy-1.2; if(ok){ run??=[xs[i],xs[i]]; run[1]=xs[i]; } else if(run){ if(run[1]>run[0]) beam(key,new V3(run[0]-0.7,yy,z),new V3(run[1]+0.7,yy,z),0.24,0.36); run=null; } } }
-    for(const x of xs){ let run=null; for(let i=0;i<=zs.length;i++){ const ok=i<zs.length&&has(x,zs[i])&&G0(x,zs[i])<yy-1.5; if(ok){ run??=[zs[i],zs[i]]; run[1]=zs[i]; } else if(run){ if(run[1]>run[0]) beam(key,new V3(x,yy-0.4,run[0]-0.7),new V3(x,yy-0.4,run[1]+0.7),0.24,0.36); run=null; } } } }
-}
-const SOLID=MODEL.solid.colliders;      // what the traveller cannot walk through: [x0,x1,z0,z1,y0,y1]
 {
-  const y=13; BLD.push([161,205,2,48]);
-  const g=MODEL.butai.scene, done=new Set(); g.position.set(...MODEL.solid.origin); scene.add(g);
-  g.traverse(o=>{ if(!o.isMesh) return; o.castShadow=o.receiveShadow=true; const m=o.material;
-    if(m.name==='lamp'){ o.material=M.lampGlow; return; }      // the hanging lanterns light up with the others
-    if(done.has(m)) return; done.add(m); for(const k of ['map','normalMap']) if(m[k]) m[k].anisotropy=8;
-    patchMat(m,m.name==='hiwada'?{snow:[0.45,0.8,1]}:m.name==='wood'||m.name==='granite'?{snow:[0.6,0.95,0.6]}:{noSnow:true}); });
+  const y=13; BLD.push([161,205,2,48]); MODEL.butai.scene.position.set(...SITE.butai.origin); scene.add(MODEL.butai.scene);
   // 出世大黒天, 弁慶の錫杖と鉄下駄 at the west entrance
   bx('granite',163.9,165.1,y+0.2,y+0.9,29,30.4); mesh(G.sph,M.black,[164.5,y+1.4,29.7],[0.5,0.55,0.5]); mesh(G.sph,M.gold,[164.5,y+1.95,29.7],[0.22,0.2,0.22]);
   post('iron',166.2,33.6,y+0.2,y+2.8,0.045); post('iron',166.7,33.6,y+0.2,y+1.9,0.035); bx('iron',166.9,167.3,y+0.2,y+0.34,33.4,33.8);
@@ -837,35 +643,15 @@ const SOLID=MODEL.solid.colliders;      // what the traveller cannot walk throug
 }
 /* ================= 地主神社 ================= */
 { const y=18;
-  hall({x:206,z:-26,y,w:7,d:6,h:3.4,roof:'bark',fs:1,kumi:'gold',hs:'jishu',kohai:3.4,rh:3});
-  hall({x:214.5,z:-17,y,w:5,d:4,h:2.8,base:0.4,roof:'bark',fs:1,panel:'woodDark',door:'woodDark',hs:'jishu',rh:2.4,eave:1.5});
-  // torii at the head of the steps and the two 恋占いの石
-  for(const s of [-1,1]) post('verm',202.2+s*1.9,-9.6,y-0.3,y+4.1,0.2); beam('verm',new V3(199.4,y+4.2,-9.6),new V3(205,y+4.2,-9.6),0.3,0.3); beam('black',new V3(199.2,y+4.45,-9.6),new V3(205.2,y+4.45,-9.6),0.36,0.16); beam('verm',new V3(200,y+3.4,-9.6),new V3(204.4,y+3.4,-9.6),0.2,0.22);
+  // the two 恋占いの石
   for(const x of [196.5,213.5]){ bx('stone',x-0.42,x+0.42,y,y+0.62,-11.5,-10.8); mesh(G.sph,M.stone,[x,y+0.62,-11.15],[0.42,0.2,0.35]); beam('white',new V3(x-0.45,y+0.5,-11.15),new V3(x+0.45,y+0.5,-11.15),0.74,0.05); }
-  for(const s of [-1,1]) stoneLantern(202.2+s*4,-7.5,1.2);
-}
-/* ================= 釈迦堂, 阿弥陀堂, 奥の院 (face west) ================= */
-hall({x:243,z:11,y:13,w:9.5,d:8.5,h:3.8,alongZ:true,type:'hip',roof:'bark',fs:-1,hs:'okunoin'});
-hall({x:244.5,z:33,y:13,w:12,d:10,h:4,alongZ:true,roof:'bark',fs:-1,hs:'okunoin',kohai:4});
-{ const y=13, k='woodOld';
-  hall({x:245,z:61,y,w:12,d:9.5,h:4,alongZ:true,type:'hip',roof:'bark',wall:k,door:'woodDark',fs:-1,hs:'okunoin',rh:4.4,eave:2.2});
-  bx(k,219,239.5,y-0.25,y+0.12,49,75); bx(k,239.5,250,y-0.25,y+0.12,67.5,75); BLD.push([217,252,47,77]);
-  rail(219,49,219,75,y+0.12,k,1.1); rail(219,75,250,75,y+0.12,k,1.1); rail(219,49,226,49,y+0.12,k,1.1);
-  kake([219,223,227,231,235,239,243,247],[49,53.3,57.6,62,66.3,70.6,75],y,(x,z)=>x<=239.6||z>=67.4,k,0.28);
+  LANTERNS.push([198.2,-7.5,1.2],[206.2,-7.5,1.2]);
 }
 /* ================= 音羽の瀧 ================= */
 const OTOWA={x:212,z:82,y:2.2};
 let fallsMat;
 { const {x,z,y}=OTOWA;
-  bx('ashlar',x-7,x+7,y-1,y+3.2,z-6,z-0.4); bx('granite',x-7.2,x+7.2,y+3.2,y+3.5,z-6.2,z-0.2); BLD.push([x-9,x+9,z-8,z+7]);
-  hall({x,z:z-3.4,y:y+3.5,w:6,d:3,h:2.3,base:0.2,wall:'woodDark',door:'woodDark',roof:'tile',fs:1,eave:1.1,rh:1.7,rafters:0});     // 不動明王を祀る小堂
-  for(const s of [-1,0,1]){ const sx=x+s*1.9; bx('granite',sx-0.16,sx+0.16,y+4.0,y+4.22,z-0.6,z+1.9); bx('granite',sx-0.2,sx+0.2,y+3.2,y+4.0,z-0.5,z-0.2); }
-  // basin, stepping platform behind the falls, ladle shelf
-  bx('granite',x-5.2,x+5.2,y-0.5,y+0.45,z+0.4,z+4.2); const w=new THREE.Mesh(new THREE.PlaneGeometry(9.8,3.2),waterMat); w.rotation.x=-PI/2; w.position.set(x,y+0.47,z+2.3); scene.add(w);
-  bx('granite',x-5,x+5,y-0.4,y+0.6,z-0.4,z+0.5); for(const xx of [x-4.9,x+4.9]) rail(xx,z-0.3,xx,z+0.4,y+0.6,'woodOld',1.0);
-  bx('woodOld',x-3.6,x+3.6,y+1.5,y+1.6,z-0.35,z-0.05); for(let i=0;i<7;i++) beam('woodLight',new V3(x-3+i,y+1.66,z-0.3),new V3(x-3+i,y+1.66,z+0.5),0.05,0.05);
-  for(const s of [-1,1]) post('woodOld',x+s*5.4,z+0.9,y+0.5,y+4.8,0.12);
-  roofPatch(new V3(x-6.2,y+4.75,z+1.5),new V3(x+6.2,y+4.75,z+1.5),new V3(x+6.2,y+5.3,z-0.9),new V3(x-6.2,y+5.3,z-0.9),{b:'tile',sag:0.05,lift:0.12,nu:8,nv:3});
+  const w=new THREE.Mesh(new THREE.PlaneGeometry(9.8,3.5),waterMat); w.rotation.x=-PI/2; w.position.set(x,y+0.47,z+2.2); scene.add(w);
   // the three threads of water
   fallsMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{uTime:U.uTime,uNight:U.uNight},
     vertexShader:`varying vec2 vU; varying vec3 vP; void main(){ vU=uv; vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
@@ -873,11 +659,8 @@ let fallsMat;
       void main(){ float s=vnoise(vec3(vU.x*9.0,vU.y*5.0+uTime*4.5,vP.x*3.0)); float e=1.0-abs(vU.x-0.5)*2.0; float a=smoothstep(0.0,0.5,e)*(0.5+0.5*s)*smoothstep(0.0,0.06,vU.y);
         gl_FragColor=vec4(vec3(0.86,0.93,0.97)*(1.0-0.6*uNight),a*0.85); }`});
   for(const s of [-1,0,1]){ const g=new THREE.PlaneGeometry(0.2,3.75,1,8); const m=new THREE.Mesh(g,fallsMat); m.position.set(x+s*1.9,y+2.33,z+1.86); scene.add(m); const m2=m.clone(); m2.rotation.y=PI/2; scene.add(m2); }
-  proxy('otowa',x-6,x+6,y,y+6,z-5,z+4.5);
 }
-/* ================= 子安塔, 八坂の塔, small things on the way out ================= */
-pagoda(160,172,8.6,{s:0.5,roof:'bark',hs:'koyasu'});
-const YASAKA_TOP=pagoda(-318,-116,H(-318,-116)+0.3,{n:5,s:1.22,wall:'woodDark',panel:'woodDark',door:'kabeD',kumi:'woodDark',taper:0.9});
+/* ================= small things on the way out ================= */
 { // 十一重石塔 and 放生池
   let y=H(26,88); bx('granite',25,27,y-0.3,y+0.7,87,89); y+=0.7; for(let i=0;i<11;i++){ const r=0.95-0.05*i; bx('stone',26-r*0.5,26+r*0.5,y,y+0.3,88-r*0.5,88+r*0.5); bx('granite',26-r,26+r,y+0.3,y+0.44,88-r,88+r); y+=0.44; } post('granite',26,88,y,y+0.9,0.07);
   const w=new THREE.Mesh(new THREE.CircleGeometry(9,40),waterMat); w.rotation.x=-PI/2; w.scale.set(1,1.25,1); w.position.set(14,-0.85,70); scene.add(w);
@@ -885,47 +668,30 @@ const YASAKA_TOP=pagoda(-318,-116,H(-318,-116)+0.3,{n:5,s:1.22,wall:'woodDark',p
   // 阿弖流為・母禮の碑
   const sy=H(118,75); bx('granite',117,119.4,sy-0.2,sy+0.5,74.4,75.6); bx('stone',117.3,119.1,sy+0.5,sy+2.4,74.8,75.2);
 }
-/* 馬駐, 善光寺堂 with the 首振地蔵, 成就院, 大講堂 */
-{ const x=-32, z=-23, y=0; BLD.push([x-6.5,x+6.5,z-4,z+4]);
-  for(let i=0;i<=5;i++) for(const v of [-2.4,2.4]) post('woodOld',x-5.2+i*2.08,z+v,y,y+3.2,0.16);
-  bx('kabeD',x-5.2,x+5.2,y,y+3,z-2.5,z-2.3); for(const s of [-1,1]) bx('kabeD',x+s*5.2-0.1,x+s*5.2+0.1,y,y+3,z-2.4,z+2.4); bx('woodOld',x-5.3,x+5.3,y+3,y+3.25,z-2.6,z+2.6);
-  irimoya(x,y+3.25,z,13,7.4,2.2,{b:'tile',inset:0.6,rafters:12,raftKey:'woodOld',sag:0.25,lift:0.35}); proxy('niomon',x-5.2,x+5.2,y,y+5,z-2.5,z+2.5); }
-hall({x:-18,z:-23.5,y:0,w:6,d:5.5,h:3.2,base:0.5,wall:'woodDark',door:'woodDark',roof:'tile',fs:1,rh:2.6,eave:1.5});
+/* 首振地蔵 */
 const JIZO=new THREE.Group(); JIZO.position.set(-13.6,0,-17.2); scene.add(JIZO);
 let jizoHead;
 { mesh(G.box,M.granite,[0,0.35,0],[0.9,0.7,0.9],[0,0,0],JIZO); mesh(G.cyl,M.stone,[0,1.05,0],[0.28,0.75,0.24],[0,0,0],JIZO); mesh(G.box,M.bib,[0,1.2,0.2],[0.42,0.3,0.06],[0,0,0],JIZO);
   jizoHead=new THREE.Group(); jizoHead.position.set(0,1.62,0); JIZO.add(jizoHead); mesh(G.sph,M.stone,[0,0,0],[0.21,0.23,0.21],[0,0,0],jizoHead); mesh(G.box,M.stone,[0,-0.02,0.2],[0.07,0.07,0.06],[0,0,0],jizoHead);
   JIZO.traverse(o=>o.userData.jizo=true); clickables.push(JIZO); }
-hall({x:147,z:-92,y:7,w:18,d:10,h:3.6,wall:'woodDark',door:'kabeW',roof:'tile',fs:1,veranda:true});
-hall({x:6,z:-58,y:1.5,w:30,d:15,h:6,wall:'woodDark',door:'kabeW',panel:'kabeW',roof:'tile',fs:1,rh:6,rafters:30});
 // 千体石仏群: rows of small stone figures with red bibs
 { const S=[], Bb=[]; for(let i=0;i<70;i++){ const x=112+(i%14)*0.75+R(-0.1,0.1), z=-58+Math.floor(i/14)*0.9, y=H(x,z)+0.2*Math.floor(i/14), s=R(0.8,1.3);
     S.push({p:[x,y+0.3*s,z],s:[0.26*s,0.6*s,0.2*s],r:[0,R(-0.15,0.15),0]}); Bb.push({p:[x,y+0.36*s,z-0.11*s],s:[0.2*s,0.16*s,0.03]}); }
   makeInst(G.box,M.stone,S); makeInst(G.box,M.bib,Bb,false); }
-for(const [x,z] of [[62,2],[92,3],[112,3],[150,22],[150,34],[214,24],[224,44],[226,24],[190,90],[140,62],[70,62],[36,50],[-6,22],[-30,12],[-30,-12]]) stoneLantern(x,z,1.25);
+for(const [x,z] of [[62,2],[92,3],[112,3],[150,22],[150,34],[214,24],[224,44],[226,24],[190,90],[140,62],[70,62],[36,50],[-6,22],[-30,12],[-30,-12]]) LANTERNS.push([x,z,1.25]);
+MODEL.precinct.scene.getObjectByName('toro').traverse(o=>{ if(o.isMesh) makeInst(o.geometry,o.material,LANTERNS.map(([x,z,k])=>({p:[x,H(x,z),z],s:[k,k,k]}))); });
+for(const [x,z,k] of LANTERNS) SOLID.push([x-0.3*k,x+0.3*k,z-0.3*k,z+0.3*k,H(x,z)-1,H(x,z)+2.2*k]);
 
 /* ================= the streets: rows of 町家 shops ================= */
-const ROOFS=[], NOREN=[], CHOCHIN=[], WAGASA=[];
-const gabGeo=(()=>{ const g=new THREE.BufferGeometry(); const P=[-0.5,0,-0.5, 0.5,0,-0.5, 0,1,-0.5, -0.5,0,0.5, 0,1,0.5, 0.5,0,0.5,
-  -0.5,0,-0.5, 0,1,-0.5, 0,1,0.5, -0.5,0,-0.5, 0,1,0.5, -0.5,0,0.5,  0.5,0,-0.5, 0.5,0,0.5, 0,1,0.5, 0.5,0,-0.5, 0,1,0.5, 0,1,-0.5];
-  g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.computeVertexNormals(); return g; })();
-const roofMat=std('#ffffff',{roughness:.7,side:THREE.DoubleSide}); patchMat(roofMat,{snow:[0.2,0.5,1.0],color:`float cc=abs(vWN.x)>abs(vWN.z)?vW.z:vW.x; diffuseColor.rgb*=0.78+0.26*(0.5-0.5*cos(fract(cc*3.4)*6.2832)); diffuseColor.rgb*=0.85+0.25*fbm(vW*0.6);`});
-const TILEC=['#4a4c50','#55575a','#3f4246','#505358','#5a5650'], NORENC=['#2a3a66','#7a2424','#e8e0cc','#3c5a3a','#1e2230','#b8862a','#5a3a6a','#c8482a','#f0ece0'];
-function bxR(key,P,cx,cy,cz,sx,sy,sz,rx){ const m=new THREE.Matrix4().compose(new V3(cx,cy,cz),new THREE.Quaternion().setFromAxisAngle(new V3(1,0,0),rx),new V3(sx,sy,sz)); m.premultiply(P); bxM(key,m); }
-function machiya(P,w,dep,X){
-  const two=rand()<0.82, h1=2.75, h2=two?R(1.8,2.5):0, HT=h1+h2, wallK=pickA(['kabeO','kabeW','kabeD','kabeO','kabeD']);
-  const W=(x,y,z)=>new V3(x,y,z).applyMatrix4(P);
-  bxT('stone',P,-0.05,w+0.05,-5,0.14,0.55,dep);
-  bxT('machi',P,0.08,w-0.08,0.14,h1,0.78,dep); bxT('shopIn',P,0.55,w-0.55,0.3,h1-0.55,0.7,0.8);
-  if(two){ bxT(wallK,P,0.08,w-0.08,h1,HT,0.95,dep); if(wallK!=='kabeD') bxT('machi',P,w*0.2,w*0.8,h1+0.45,HT-0.4,0.9,0.96); }
-  bxT('woodDark',P,0,0.17,0,HT,0.62,0.95); bxT('woodDark',P,w-0.17,w,0,HT,0.62,0.95); bxT('woodDark',P,0,w,h1-0.2,h1,0.62,0.8);
-  bxR('roofDark',P,w/2,h1+0.08,0.25,w+0.12,0.1,1.75,-0.32);
-  const c=W(w/2,HT,(0.5+dep)/2+0.15); ROOFS.push({p:[c.x,c.y,c.z],r:[0,Math.atan2(X.x,X.z),0],s:[dep+0.9,R(1.5,2.1),w+0.2],c:pickA(TILEC)});
-  if(rand()<0.72){ const n=W(w/2,h1-0.82,0.64); NOREN.push({p:[n.x,n.y,n.z],r:[0,Math.atan2(-X.z,X.x),0],s:[w-1.6,0.5,0.03],c:pickA(NORENC)}); }
-  if(rand()<0.4){ const q=W(rand()<0.5?0.45:w-0.45,h1-0.75,0.45); CHOCHIN.push({p:[q.x,q.y,q.z],s:[0.17,0.26,0.17],c:pickA(['#f2e8d0','#d84a3a','#f2e8d0'])}); }
+const NOREN=[], CHOCHIN=[], WAGASA=[], HOUSES=[], TOWN=[];
+const NORENC=['#2a3a66','#7a2424','#e8e0cc','#3c5a3a','#1e2230','#b8862a','#5a3a6a','#c8482a','#f0ece0'];
+const houseM=(P,w,h,dep)=>P.clone().scale(new V3(w/6,h,dep/9));      // the model is 6 m wide and 9 m deep
+function machiya(P,w,dep,X,Z){
+  const v=1+Math.floor(rand()*5), hk=R(0.95,1.08), h1=2.75*hk, W=(x,y,z)=>new V3(x,y,z).applyMatrix4(P), o=W(0,0,0), c=W(w/2,0,dep/2);
+  HOUSES.push({v,x:c.x,y:o.y,z:c.z,m:houseM(P,w,hk,dep),k:R(0.86,1.06),o,X,Z,w,dep});
+  if(v!==5&&rand()<0.8){ const n=W(w/2,h1-0.52,0.52); NOREN.push({p:[n.x,n.y,n.z],r:[0,Math.atan2(-X.z,X.x),0],s:[(w-1.2)*(v===3?0.5:1),0.62,0.3],c:pickA(NORENC)}); }
+  if(rand()<0.45){ const q=W(rand()<0.5?0.5:w-0.5,h1-0.75,0.2); CHOCHIN.push({p:[q.x,q.y,q.z],s:[0.17,0.26,0.17],c:pickA(['#f2e8d0','#d84a3a','#f2e8d0'])}); }
   if(rand()<0.07){ const q=W(w*0.5,0,-0.9); WAGASA.push([q.x,q.y,q.z]); }
-  // goods on a bench in front of the open shop
-  if(rand()<0.6){ bxT('woodLight',P,0.8,w-0.8,0.5,0.6,0.25,0.75); for(let i=0;i<4;i++) bxT(pickA(['kabeW','verm','gold','kabeO','bib']),P,1+i*(w-2.2)/4,1.25+i*(w-2.2)/4,0.6,0.6+R(0.12,0.3),0.36,0.62); }
 }
 function otherStreetD(name,x,z){ let d=1e9; for(const k in ST){ if(k===name) continue; const p=ST[k]; pathNear(p.P,x,z,_pn); const q=_pn.d-p.w; if(q<d) d=q; } return d; }
 function rowHouses(name,s0,s1){ const st=ST[name], L=polyLen(st.P);
@@ -934,19 +700,20 @@ function rowHouses(name,s0,s1){ const st=ST[name], L=polyLen(st.P);
       if(otherStreetD(name,fx+nx*2,fz+nz*2)<1.2||otherStreetD(name,fx+nx*dep*0.6,fz+nz*dep*0.6)<0.5||otherStreetD(name,fx,fz)<1.5) continue;
       pathNear(st.P,fx+nx*dep*0.5,fz+nz*dep*0.5,_pn); if(_pn.d<st.w+dep*0.3) continue;      // inside of a bend
       const X=new V3(c.tx*side,0,c.tz*side), Z=new V3(nx,0,nz); const P=new THREE.Matrix4().makeBasis(X,new V3(0,1,0),Z); P.setPosition(fx-X.x*w/2,c.y,fz-X.z*w/2);
-      machiya(P,w,dep,X); BLD.push([Math.min(fx,fx+nx*dep)-w/2,Math.max(fx,fx+nx*dep)+w/2,Math.min(fz,fz+nz*dep)-w/2,Math.max(fz,fz+nz*dep)+w/2]); } }
+      machiya(P,w,dep,X,Z); BLD.push([Math.min(fx,fx+nx*dep)-w/2,Math.max(fx,fx+nx*dep)+w/2,Math.min(fz,fz+nz*dep)-w/2,Math.max(fz,fz+nz*dep)+w/2]); } }
 }
 rowHouses('kzaka',36,150); rowHouses('sannen',4,0); rowHouses('ninen',2,10); rowHouses('yasaka',4,120);
 // the town behind the rows
 function townFill(x0,x1,z0,z1){
   for(let x=x0;x<x1;){ const w=R(7,11); for(let z=z0;z<z1;){ const d=R(8,13), cx=x+w/2, cz=z+d/2;
       if(rand()<0.86&&streetD(cx,cz)>12.5&&!(Math.hypot(cx+318,cz+116)<17)){ const y=H(cx,cz), fl=rand()<0.7?2:3, h=fl*2.8, rot=rand()<0.5;
-        const hw=(rot?d:w)/2-0.7, hd=(rot?w:d)/2-0.7; bx(pickA(['kabeW','kabeD','kabeO','kabeD']),cx-hw,cx+hw,y-3,y+h,cz-hd,cz+hd);
-        ROOFS.push({p:[cx,y+h,cz],r:[0,rot?PI/2:0,0],s:[(rot?hd:hw)*2+0.9,R(1.6,2.4),(rot?hw:hd)*2+0.9],c:pickA(TILEC)}); }
+        const m=new THREE.Matrix4().makeRotationY(rot?PI/2:0); m.setPosition(cx,y,cz); m.multiply(new THREE.Matrix4().makeTranslation(-(rot?d:w)/2+0.5,0,-(rot?w:d)/2+0.5));
+        TOWN.push({v:1+Math.floor(rand()*5),x:cx,y,z:cz,m:houseM(m,(rot?d:w)-1,h/5,(rot?w:d)-1),k:R(0.7,1.05)}); }
       z+=d+(rand()<0.12?6:0.6); }
     x+=w+(rand()<0.15?6:0.8); }
 }
 townFill(-466,-48,-404,236);
+{ const tone=(im,t)=>{ _c.setScalar(t.k); }; lodSet(MODEL.town,'machiya',HOUSES,42,tone); lodSet(MODEL.town,'machiya',TOWN,0,tone); }
 // the city beyond, and Kyoto Tower far to the west-south-west
 { const F=[]; for(let i=0;i<2600;i++){ const a=rand(), x=a<0.6?R(-2500,-470):a<0.85?R(-470,-70):R(-470,-240), z=a<0.6?R(-1900,1900):a<0.85?R(-1900,-410):R(245,1900), w=R(14,46), d=R(14,46), h=rand()<0.08?R(24,44):R(6,18); F.push({p:[x,-34+h/2,z],s:[w,h,d]}); }
   makeInst(G.box,M.far,F,false).frustumCulled=false;
@@ -964,7 +731,7 @@ townFill(-466,-48,-404,236);
 }
 
 /* walking height: the ground, or the decks of the 本堂 / 舞台, the 奥の院 stage and the corridor */
-function HW(x,z){ const h=H(x,z);
+function HW(x,z){ let h=H(x,z); for(const d of SITE.precinct.decks) if(d[4]>h&&x>d[0]&&x<d[1]&&z>d[2]&&z<d[3]) h=d[4];
   if(x>163.1&&x<202.9&&z>3.6&&(z<43.4||(z<47.4&&x>171&&x<195))) return Math.max(h,z<35?13.2:13.12);
   if(x>219&&x<250&&z>49&&z<75&&(x<239.5||z>67.5)) return Math.max(h,13.12);
   if(x>133&&x<163.5&&z>25.7&&z<30.3) return Math.max(h,x<148?12.42:12.9);
@@ -1121,7 +888,7 @@ const inBld=(x,z,p=0)=>BLD.some(([x0,x1,z0,z1])=>x>x0-p&&x<x1+p&&z>z0-p&&z<z1+p)
 const GRID=new Map(); const gk=(x,z)=>Math.floor(x/8)+','+Math.floor(z/8);
 function spaced(x,z,d,k=1){ const cx=Math.floor(x/8), cz=Math.floor(z/8); for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){ const L=GRID.get((cx+i)+','+(cz+j)); if(L) for(const q of L) if(Math.hypot(q[0]-x,q[1]-z)<Math.max(d,q[2]*k)) return false; } return true; }
 function claim(x,z,d){ const k=gk(x,z); if(!GRID.has(k)) GRID.set(k,[]); GRID.get(k).push([x,z,d]); }
-function freeSpot(x,z,pad=0){ return !inBld(x,z,2.5+pad)&&pavedD(x,z)>1.7+pad&&!nearView(x,z,8)&&!HS.some(h=>Math.hypot(x-h.view.p[0],z-h.view.p[2])<12)&&!(x<22&&Math.abs(z)<17)&&Math.hypot(x-14,z-70)>11&&Math.hypot(x-150,z+76)>9; }
+function freeSpot(x,z,pad=0){ return !inBld(x,z,2.5+pad)&&pavedD(x,z)>1.7+pad&&!nearView(x,z,11)&&!HS.some(h=>Math.hypot(x-h.view.p[0],z-h.view.p[2])<12)&&!(x<22&&Math.abs(z)<17)&&Math.hypot(x-14,z-70)>11&&Math.hypot(x-150,z+76)>9; }
 function plant(){
   const nearStop=(x,z)=>HS.some(h=>Math.hypot(x-h.view.p[0],z-h.view.p[2])<55);
   // named trees: cherries on the plaza and by the 西門, maples round the stage and the 奥の院
@@ -1157,48 +924,21 @@ function buildCanopy(kind){
 }
 for(const k in SP) buildCanopy(k);
 makeInst(flareGeo,M.fbark,FLARES);
-const MAPLE={}, mapleLeaves=[]; let mapleKey='', mapleLeafMat;
-MODEL.momiji.scene.traverse(o=>{ if(!o.isMesh) return; const k=((o.name+' '+o.parent.name).match(/momiji(\d_(?:near|far))/)||[])[1]; if(!k) return;
-  const leaf=o.material.name==='leaves', m=o.material; if(!m.userData.ready){ m.userData.ready=1;
-    if(leaf){ mapleLeafMat=m; Object.assign(m,{transparent:false,depthWrite:true,alphaTest:0.38,side:THREE.DoubleSide});
-      patchMat(m,{sway:'0.04',snow:[0.5,0.9,0.5],emissive:'totalEmissiveRadiance+=diffuseColor.rgb*0.14*(1.0-0.85*uNight);'});
-      const f=m.onBeforeCompile; m.onBeforeCompile=sh=>{ f(sh); sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); }; }   // both sides of a spray are lit alike
-    else patchMat(m,{snow:[0.5,0.9,0.7]}); }
-  const im=new THREE.InstancedMesh(o.geometry,m,MAPLES.length); im.setColorAt(0,_c.set('#ffffff')); im.castShadow=im.receiveShadow=true; im.frustumCulled=false; im.userData.leaf=leaf; scene.add(im); (MAPLE[k]??=[]).push(im); if(leaf) mapleLeaves.push(im); });
-// sorts the maples into near and far ones; runs again when one changes sides, or for a new season
-function placeMaples(force){ const cp=camera.position, lim=(quality==='high'?34:20)**2, near=MAPLES.map(t=>(t.x-cp.x)**2+(t.y+2-cp.y)**2+(t.z-cp.z)**2<lim), key=near.map(Number).join('');
-  if(key===mapleKey&&!force) return; mapleKey=key; const S=SEASONS[seasonIdx], bare=S.key==='winter', n=new Map();
-  MAPLES.forEach((t,i)=>{ for(const im of MAPLE[t.v+(near[i]?'_near':'_far')]){ if(im.userData.leaf&&bare) continue; const q=n.get(im)||0; n.set(im,q+1); im.setMatrixAt(q,t.m);
-    im.setColorAt(q,im.userData.leaf?_c.set((pal=>pal[Math.floor(t.k*pal.length)])(t.kind==='sakura'?S.sakura:S.maple)).offsetHSL((t.k2-0.5)*0.03,0,(t.k2-0.5)*0.06):_c.set('#ffffff')); } });
-  for(const k in MAPLE) for(const im of MAPLE[k]){ im.count=n.get(im)||0; im.instanceMatrix.needsUpdate=im.instanceColor.needsUpdate=true; } renderer.shadowMap.needsUpdate=true; }
-flushForestBranches();
+const mapleLeaves=[];
+MODEL.momiji.scene.traverse(o=>{ const m=o.material; if(!o.isMesh||m.userData.ready) return; m.userData.ready=1;
+  if(m.name==='leaves'){ Object.assign(m,{transparent:false,depthWrite:true,alphaTest:0.38,side:THREE.DoubleSide});
+    patchMat(m,{sway:'0.04',snow:[0.5,0.9,0.5],emissive:'totalEmissiveRadiance+=diffuseColor.rgb*0.14*(1.0-0.85*uNight);'});
+    const f=m.onBeforeCompile; m.onBeforeCompile=sh=>{ f(sh); sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); }; }   // both sides of a spray are lit alike
+  else patchMat(m,{snow:[0.5,0.9,0.7]}); });
+{ const L=lodSet(MODEL.momiji,'momiji',MAPLES,34,(im,t)=>{ if(im.material.name!=='leaves'){ _c.set('#ffffff'); return; } const S=SEASONS[seasonIdx]; if(S.key==='winter') return false;
+    const pal=t.kind==='sakura'?S.sakura:S.maple; _c.set(pal[Math.floor(t.k*pal.length)]).offsetHSL((t.k2-0.5)*0.03,0,(t.k2-0.5)*0.06); });
+  for(const k in L.parts) mapleLeaves.push(...L.parts[k].filter(im=>im.material.name==='leaves')); }
 const shrubGeo=new THREE.IcosahedronGeometry(1,2); { const p=shrubGeo.attributes.position; for(let i=0;i<p.count;i++){ _v.fromBufferAttribute(p,i); const n=1+0.08*Math.sin(_v.x*9+_v.z*7)+0.06*Math.sin(_v.y*11+_v.x*5); p.setXYZ(i,_v.x*n,_v.y*n,_v.z*n);} shrubGeo.computeVertexNormals(); sphereNormals(shrubGeo); }
-function personGeo(seated){
-  const parts=[], push=(g,k)=>{ withColor(g,k); delete g.attributes.uv; delete g.attributes.normal; const ng=g.index?g.toNonIndexed():g; ng.computeVertexNormals(); parts.push(ng); };
-  if(!seated){ for(const s of [-1,1]){ const l=new THREE.BoxGeometry(0.13,0.84,0.15); l.translate(s*0.09,0.42,0); push(l,0.32); }
-    const t=new THREE.BoxGeometry(0.36,0.6,0.22); t.translate(0,1.14,0); push(t,1);
-    for(const s of [-1,1]){ const a=new THREE.BoxGeometry(0.09,0.56,0.1); a.translate(s*0.235,1.15,0); push(a,0.95); }
-    const bp=new THREE.BoxGeometry(0.3,0.38,0.14); bp.translate(0,1.16,-0.17); push(bp,0.45); }
-  else { const t=new THREE.BoxGeometry(0.34,0.58,0.22); t.rotateZ(-0.35); t.translate(-0.05,1.24,0); push(t,1);
-    for(const s of [-1,1]){ const th=new THREE.BoxGeometry(0.45,0.14,0.14); th.rotateZ(0.25); th.translate(0.0,0.98,s*0.09); push(th,0.32); const sh=new THREE.BoxGeometry(0.12,0.5,0.13); sh.translate(0.2,0.68,s*0.09); push(sh,0.32);
-      const a=new THREE.BoxGeometry(0.5,0.08,0.08); a.rotateZ(-0.5); a.translate(0.2,1.22,s*0.2); push(a,0.95); }
-    const bp=new THREE.BoxGeometry(0.14,0.36,0.28); bp.rotateZ(-0.35); bp.translate(-0.27,1.28,0); push(bp,0.45); }
-  return mergeGeometries(parts);
-}
-function headGeo(dx,dy){ const h=new THREE.SphereGeometry(0.115,10,8); h.scale(1,1.12,1); withColor(h,1); const c=h.attributes.color; for(let i=0;i<c.count;i++){ c.setXYZ(i,0.88,0.72,0.58); }
-  const hr=new THREE.SphereGeometry(0.125,10,6,0,PI*2,0,PI*0.55); hr.translate(-0.012,0.02,0); withColor(hr,0); const c2=hr.attributes.color; for(let i=0;i<c2.count;i++) c2.setXYZ(i,0.08,0.06,0.05);
-  delete h.attributes.uv; delete hr.attributes.uv; const g=mergeGeometries([h.toNonIndexed(),hr.toNonIndexed()]); g.translate(dx,dy,0); return g; }
-const walkMat=patchMat(std('#ffffff',{vertexColors:true,roughness:.85}),{noSnow:true,vBegin:`
-  #ifdef USE_INSTANCING
-  { float ph=dot(instanceMatrix[3].xz,vec2(1.7,1.3)); float sw=sin(uTime*7.2+ph);
-    if(position.y<0.86){ float sg=position.x>0.0?1.0:-1.0; transformed.z+=sw*sg*(0.86-position.y)*0.5; }
-    else if(abs(position.x)>0.19&&position.y<1.45){ float sg=position.x>0.0?-1.0:1.0; transformed.z+=sw*sg*(1.45-position.y)*0.45; } }
-  #endif`});
-const headMat=std('#ffffff',{vertexColors:true,roughness:.7});
 function walkAt(w,s,out){ let i=0; while(i<w.seg.length-1&&s>w.seg[i]){ s-=w.seg[i]; i++; } const a=w.P[i], b=w.P[i+1], k=Math.min(1,s/w.seg[i]); out.x=a[0]+(b[0]-a[0])*k; out.z=a[1]+(b[1]-a[1])*k; out.dx=(b[0]-a[0])/w.seg[i]; out.dz=(b[1]-a[1])/w.seg[i]; return out; }
 /* ================= shrubs, shop cloth, lanterns, parasols ================= */
 const hedgeMesh=makeInst(shrubGeo,M.hedge,HEDGES.map(h=>({p:h.p,r:[0,R(0,6),0],s:h.s,c:'#466830'})));
-makeInst(G.box,norenMat,NOREN,false); makeInst(G.sph,chochinMat,CHOCHIN,false);
+{ const g=new THREE.PlaneGeometry(1,1,40,4), q=g.attributes.position; for(let i=0;i<q.count;i++){ const u=q.getX(i)+0.5, d=0.5-q.getY(i), f=u*4%1; q.setZ(i,Math.sin(u*44)*0.12*d); if(f<0.03||f>0.97) q.setY(i,Math.max(q.getY(i),0.28)); } g.computeVertexNormals(); makeInst(g,norenMat,NOREN,false); }      // four strips of cloth in folds
+ makeInst(G.sph,chochinMat,CHOCHIN,false);
 { const cone=new THREE.ConeGeometry(1.5,0.5,16,1,true), wm=std('#c8281e',{side:THREE.DoubleSide,roughness:.8}); makeInst(cone,wm,WAGASA.map(p=>({p:[p[0],p[1]+2.35,p[2]]})));
   for(const p of WAGASA){ post('woodDark',p[0],p[2],p[1],p[1]+2.5,0.03); bx('bib',p[0]-0.9,p[0]+0.9,p[1]+0.38,p[1]+0.46,p[2]+0.5,p[2]+1.1); } }
 
@@ -1210,9 +950,31 @@ const CLOTH=['#2a3550','#e8e4da','#3a3a3a','#7a2a2a','#4a6a8a','#c8b890','#2f4f3
 const WALKERS=[];
 { const tot=WL.reduce((a,w)=>a+Math.min(w.L,260),0);
   for(let i=0;i<180;i++){ let r=rand()*tot, w=WL[0]; for(const q of WL){ r-=Math.min(q.L,260); if(r<=0){ w=q; break; } } WALKERS.push({w,s:R(0,Math.min(w.L,300)),dir:rand()<0.5?1:-1,v:R(0.8,1.25),off:R(-1,1)*w.wd,c:pickA(CLOTH)}); } }
-const walkBody=new THREE.InstancedMesh(personGeo(false),walkMat,WALKERS.length), walkHead=new THREE.InstancedMesh(headGeo(0,1.58),headMat,WALKERS.length);
-WALKERS.forEach((p,i)=>walkBody.setColorAt(i,_c.set(p.c))); walkBody.instanceColor.needsUpdate=true;
-for(const m of [walkBody,walkHead]){ m.castShadow=true; m.receiveShadow=true; m.frustumCulled=false; scene.add(m); }
+/* The walking cycle is played once at the start and every pose written to a texture (16 frames, positions then normals); the instances read it in the vertex shader. */
+const FRAMES=16, VIS={}, visitorMeshes=[];
+{ const root=MODEL.visitors.scene, mix=new THREE.AnimationMixer(root), v=new V3();
+  const meshes=[]; root.traverse(o=>{ if(o.isSkinnedMesh) meshes.push(o); });
+  for(const o of meshes){ const name=o.name.startsWith('v4')?'small':'walk'; mix.stopAllAction(); const clip=MODEL.visitors.animations.find(a=>a.name===name); mix.clipAction(clip).play();
+    const g=o.geometry, n=g.attributes.position.count, W=1024, hgt=Math.ceil(n*FRAMES*2/W), px=new Float32Array(W*hgt*4), pose=new THREE.BufferGeometry(); pose.setIndex(g.index); pose.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*3),3));
+    for(let f=0;f<FRAMES;f++){ mix.setTime(clip.duration*f/FRAMES); root.updateMatrixWorld(true); o.skeleton.update();
+      for(let i=0;i<n;i++){ v.fromBufferAttribute(g.attributes.position,i); o.applyBoneTransform(i,v); v.applyMatrix4(o.matrixWorld); v.toArray(px,(f*n+i)*4); pose.attributes.position.setXYZ(i,v.x,v.y,v.z); }
+      pose.computeVertexNormals(); for(let i=0;i<n;i++) v.fromBufferAttribute(pose.attributes.normal,i).toArray(px,((FRAMES+f)*n+i)*4); }
+    const tex=new THREE.DataTexture(px,W,hgt,THREE.RGBAFormat,THREE.FloatType); tex.needsUpdate=true;
+    const head=`#include <common>\nattribute float aPh; uniform sampler2D tPose; vec3 poseAt(int row){ float f=fract(aPh)*${FRAMES}.0; int a=int(f), b=(a+1)%${FRAMES}, i=(row+a)*${n}+gl_VertexID, j=(row+b)*${n}+gl_VertexID; return mix(texelFetch(tPose,ivec2(i%${W},i/${W}),0).xyz,texelFetch(tPose,ivec2(j%${W},j/${W}),0).xyz,fract(f)); }`;
+    const mat=patchMat(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.85}),{noSnow:true}), f0=mat.onBeforeCompile;
+    // uv.x: 0 skin and accessories, 0.5 upper garment in the person's colour, 1 lower garment in one of a few plain colours
+    mat.onBeforeCompile=sh=>{ f0(sh); sh.uniforms.tPose={value:tex}; sh.vertexShader=sh.vertexShader.replace('#include <common>',head).replace('#include <beginnormal_vertex>','vec3 objectNormal=poseAt('+FRAMES+');').replace('#include <begin_vertex>','vec3 transformed=poseAt(0);')
+      .replace('#include <color_vertex>',`#include <color_vertex>\n{ float h=fract(dot(instanceColor,vec3(17.3,31.7,53.1))); vec3 low=h<0.3?vec3(0.05,0.07,0.13):h<0.55?vec3(0.03,0.03,0.035):h<0.8?vec3(0.35,0.27,0.18):vec3(0.2,0.21,0.22); vColor.rgb=color.rgb*(uv.x>0.75?low*1.6:uv.x>0.25?instanceColor*1.25:vec3(1.0)); }`); };
+    const dep=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}); dep.customProgramCacheKey=()=>'pose'+n; dep.onBeforeCompile=sh=>{ sh.uniforms.tPose={value:tex}; sh.vertexShader=sh.vertexShader.replace('#include <common>',head).replace('#include <begin_vertex>','vec3 transformed=poseAt(0);'); };
+    const gi=g.clone(); for(const k of ['skinIndex','skinWeight']) gi.deleteAttribute(k); gi.setAttribute('aPh',new THREE.InstancedBufferAttribute(new Float32Array(WALKERS.length),1));
+    const im=new THREE.InstancedMesh(gi,mat,WALKERS.length); im.setColorAt(0,_c.set('#ffffff')); im.customDepthMaterial=dep; im.castShadow=im.receiveShadow=true; im.frustumCulled=false; scene.add(im); VIS[o.name]=im; visitorMeshes.push(im); } }
+WALKERS.forEach(p=>{ p.v0=1+Math.floor(rand()*5); p.ph=rand(); p.k=rand()<0.12?R(0.68,0.8):R(0.93,1.06); if(p.v0===4) p.v*=0.8; });
+function placeWalkers(dt){ for(const m of visitorMeshes) m.count=0; const cp=camera.position;
+  for(const p of WALKERS){ p.s+=p.dir*p.v*dt; if(p.s>p.w.L){ p.s=p.w.L; p.dir=-1; } else if(p.s<0){ p.s=0; p.dir=1; }
+    p.ph+=p.v*dt/((p.v0===4?0.75:1.35)*p.k); walkAt(p.w,p.s,_wk); const x=_wk.x-_wk.dz*p.off, z=_wk.z+_wk.dx*p.off, y=walkGround(x,z,p.y??1e9), d=Math.hypot(x-cp.x,z-cp.z,y+1-cp.y);
+    p.y=p.y===undefined?y:p.y+(y-p.y)*Math.min(1,dt*8); if(d<1.5) continue;                     // nobody fills the picture from right in front of the lens
+    const im=VIS[`v${p.v0}_${d<(quality==='high'?28:14)?'near':'far'}`], i=im.count++; _q.setFromAxisAngle(_v.set(0,1,0),Math.atan2(_wk.dx*p.dir,_wk.dz*p.dir)); _m.compose(_v0.set(x,p.y,z),_q,_s.setScalar(p.k)); im.setMatrixAt(i,_m); im.setColorAt(i,_c.set(p.c)); im.geometry.attributes.aPh.array[i]=p.ph; }
+  for(const m of visitorMeshes) m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=m.geometry.attributes.aPh.needsUpdate=true; }
 
 /* ---- 首振地蔵, 胎内めぐり, 音羽の瀧 ---- */
 let jizoTarget=0;
@@ -1234,8 +996,6 @@ const beamMat=new THREE.MeshBasicMaterial({color:'#6fb0ff',transparent:true,opac
 
 /* ---- flush batched geometry ---- */
 for(const key in CYL) makeInst(new THREE.CylinderGeometry(1,1,1,12),M[key],CYL[key]);
-makeInst(gabGeo,roofMat,ROOFS);
-flushRoofs();
 flushBoxes();
 
 /* ---- visiting route ---- */
@@ -1374,9 +1134,11 @@ let labelsOn=true; $('#bLabels').onclick=e=>{ labelsOn=!labelsOn; e.target.class
 addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.code==='PageDown'||e.code==='Period') $('#tNext').click(); else if(e.code==='PageUp'||e.code==='Comma') $('#tPrev').click(); else if(e.code==='KeyO') showOverview(); else if(e.code==='KeyP') setPlaying(!playing); });
 controls.addEventListener('start',()=>{ controls.autoRotate=false; if(playing&&!fly) setPlaying(false); });
 
-/* ---------------- third-person walking: a visible traveller with the camera following behind.
-   W/S or up/down = forward/back, A/D or left/right = turn, Q/E = sidestep, Shift = run, Space = jump ---------------- */
-const WK={keys:new Set(),on:false,told:false,run:false,jumpQ:false,x:0,y:0,z:0,vy:0,yaw:0,air:false,ph:0,sw:0,v:0,camY:0,d:new V3(),tp:new V3(),pull:false};
+/* ---------------- third-person walking. Directions are those of the picture: forward is away from the camera, whichever way the traveller faces.
+   WASD / arrows or the stick = walk, a click on the ground = walk there, Q/E = turn the camera, Shift = run, Space = jump ---------------- */
+const WK={keys:new Set(),on:false,told:false,run:false,jumpQ:false,x:0,y:0,z:0,vy:0,yaw:0,air:false,ph:0,v:0,camY:0,d:new V3(),tp:new V3(),pull:false,
+  stick:{x:0,y:0},go:null,stuck:0,drag:false,dragT:-1e9};
+const COARSE=matchMedia('(pointer:coarse)').matches;
 const AV=MODEL.traveller.scene; AV.visible=false; scene.add(AV);
 AV.traverse(o=>{ if(o.isMesh){ o.receiveShadow=true; o.frustumCulled=false; } });
 const avMix=new THREE.AnimationMixer(AV), AVA=Object.fromEntries(MODEL.traveller.animations.map(a=>[a.name,avMix.clipAction(a)]));
@@ -1395,9 +1157,18 @@ addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'||e.ctrlKey||e.meta
   if(!WALKKEY[e.code]) return; e.preventDefault(); WK.keys.add(e.code); });
 addEventListener('keyup',e=>{ WK.keys.delete(e.code); if(e.key==='Shift') WK.run=false; });
 addEventListener('keydown',e=>{ if(e.key==='Shift') WK.run=true; });
-addEventListener('blur',()=>{ WK.keys.clear(); WK.run=false; WK.jumpQ=false; });
+addEventListener('blur',()=>{ WK.keys.clear(); WK.run=false; WK.jumpQ=false; WK.stick.x=WK.stick.y=0; });
+controls.addEventListener('start',()=>{ WK.drag=true; }); controls.addEventListener('end',()=>{ WK.drag=false; WK.dragT=performance.now(); });
+{ const st=$('#stick'), k=st.firstElementChild, set=(x,y)=>{ const l=Math.max(1,Math.hypot(x,y)); WK.stick.x=x/l; WK.stick.y=y/l; k.style.transform=`translate(${x/l*40}px,${y/l*40}px)`; };
+  const mv=e=>{ const r=st.getBoundingClientRect(); set((e.clientX-r.left-r.width/2)/44,(e.clientY-r.top-r.height/2)/44); perfPoke(); };
+  st.onpointerdown=e=>{ st.setPointerCapture(e.pointerId); mv(e); }; st.onpointermove=e=>{ if(st.hasPointerCapture(e.pointerId)) mv(e); }; st.onpointerup=st.onpointercancel=()=>set(0,0);
+  $('#jump').onpointerdown=()=>{ WK.jumpQ=true; perfPoke(); }; }
+const goRing=new THREE.Mesh(new THREE.RingGeometry(0.26,0.38,28).rotateX(-PI/2),new THREE.MeshBasicMaterial({color:'#ffd27a',transparent:true,opacity:0.9,depthWrite:false})); goRing.visible=false; scene.add(goRing);
+function walkTo(x,z){ WK.go={x,z}; WK.stuck=0; goRing.position.set(x,walkGround(x,z,WK.on?WK.y:camera.position.y-1.6)+0.06,z); goRing.visible=true; }
+function walkUi(){ $('#bWalk').classList.toggle('on',WK.on); $('#bWalk').setAttribute('aria-pressed',WK.on); $('#pad').hidden=!(WK.on&&COARSE); controls.enablePan=!WK.on; }
+$('#bWalk').onclick=()=>{ if(WK.on){ walkOff(); return; } if(fly){ fly=null; controls.enabled=true; } if(playing) setPlaying(false); controls.autoRotate=false; $('#panel').classList.add('hidden'); walkEnter(); };
 function walkGround(x,z,feet){ const a=HW(x,z); if(a-feet>2.5){ const b=H(x,z); if(b<a) return b; } return a; }
-function walkOff(){ WK.on=false; WK.pull=false; WK.air=false; WK.vy=0; WK.jumpQ=false; AV.visible=false; WK.blob.visible=false; }
+function walkOff(){ WK.on=false; WK.pull=false; WK.air=false; WK.vy=0; WK.jumpQ=false; WK.go=null; goRing.visible=false; AV.visible=false; WK.blob.visible=false; walkUi(); }
 function walkEnter(){
   const cp=camera.position, tg=controls.target;
   camera.getWorldDirection(WK.d); WK.yaw=Math.atan2(WK.d.x,WK.d.z);
@@ -1407,59 +1178,59 @@ function walkEnter(){
     if(Math.abs(g1-g0)<1.2){ WK.x=ax; WK.z=az; WK.y=g1; } }
   WK.vy=0; WK.air=false; WK.camY=WK.y; WK.on=true; inOverview=false;
   tg.set(WK.x,WK.y+1.45,WK.z); cp.set(WK.x-Math.sin(WK.yaw)*4.6,WK.y+2.7,WK.z-Math.cos(WK.yaw)*4.6);
-  AV.visible=true; WK.blob.visible=true;
-  if(!WK.told){ WK.told=true; toast('第三人称漫步：W/S 或 ↑/↓ 前进后退 · A/D 或 ←/→ 左右转 · Q/E 横移 · Shift 快走 · 空格 跳跃 · 拖动鼠标环顾 · 滚轮远近'); }
+  AV.visible=true; WK.blob.visible=true; walkUi();
+  if(!WK.told){ WK.told=true; toast(COARSE?'漫步：左下摇杆行走，推到底快走 · 点地面走过去 · 拖动画面环顾':'漫步：点地面走过去，或用 W A S D · Shift 快走 · 空格 跳跃 · 拖动环顾 · 滚轮远近'); }
 }
-// between the houses of the slopes the camera is pulled in towards the traveller so that it never ends up inside a shop
+// houses are turned with the street, so they are tested in their own frame
+const inHouse=(x,z,y,r)=>HOUSES.some(h=>{ const dx=x-h.o.x, dz=z-h.o.z; if(dx*dx+dz*dz>200||y>h.y+5.5) return false; const u=dx*h.X.x+dz*h.X.z, v=dx*h.Z.x+dz*h.Z.z; return u>-r&&u<h.w+r&&v>0.05-r&&v<h.dep+r; });
+// what the camera must not go through: houses, walls (posts and beams are too thin to matter), floors and the ground
+const camHit=(x,y,z)=>y<H(x,z)+0.25||inHouse(x,z,y,0.1)||SOLID.some(c=>c[1]-c[0]>1.2&&c[3]-c[2]>1.2&&x>c[0]&&x<c[1]&&z>c[2]&&z<c[3]&&y>c[4]&&y<c[5])||(a=>a-H(x,z)>2.5&&Math.abs(y-a+0.2)<0.35)(HW(x,z));
 function walkCam(){
-  if(!WK.on) return; const cp=camera.position, tg=controls.target;
-  if(streetD(WK.x,WK.z)<0.3&&cp.y-WK.y<7.5&&streetD(cp.x,cp.z)>-0.3){
-    let lo=0.06, hi=1; for(let i=0;i<6;i++){ const m=(lo+hi)/2; if(streetD(tg.x+(cp.x-tg.x)*m,tg.z+(cp.z-tg.z)*m)<-0.3) lo=m; else hi=m; }
-    WK.tp.copy(cp); cp.lerpVectors(tg,cp,lo); WK.pull=true; }
+  if(!WK.on) return; const cp=camera.position, tg=controls.target, L=cp.distanceTo(tg), n=Math.ceil(L/0.3);
+  for(let i=2;i<=n;i++){ const k=i/n; if(!camHit(tg.x+(cp.x-tg.x)*k,tg.y+(cp.y-tg.y)*k,tg.z+(cp.z-tg.z)*k)) continue;
+    WK.tp.copy(cp); cp.lerpVectors(tg,cp,Math.max(0.5/L,(i-1.5)/n)); WK.pull=true; break; }
   AV.visible=cp.distanceToSquared(tg)>1.2;                                           // zoomed right in = first-person view
 }
 // blends idle, walk, run and jump by the speed over the ground
 function walkPose(dt){ const v=Math.abs(WK.v), wr=sm(2.1,3.2,v), ww=Math.min(1,v)*(1-wr), want=WK.air?{jump:1}:{run:wr,walk:ww,idle:1-wr-ww};
   WK.ph=(WK.ph+WK.v*dt/(wr>0.5?2.5+Math.max(0,v-3.4)*0.35:1.45)+1)%1; for(const k of ['walk','run']) AVA[k].time=WK.ph*AVA[k].getClip().duration;
   for(const k in AVA){ const w=AVA[k].getEffectiveWeight(); AVA[k].setEffectiveWeight(w+((want[k]||0)-w)*Math.min(1,dt*10)); } avMix.update(dt); }
-const walkHit=(x,z,y)=>SOLID.some(c=>x>c[0]-0.28&&x<c[1]+0.28&&z>c[2]-0.28&&z<c[3]+0.28&&y+1.8>c[4]&&y+0.3<c[5]);
+const walkHit=(x,z,y)=>SOLID.some(c=>x>c[0]-0.28&&x<c[1]+0.28&&z>c[2]-0.28&&z<c[3]+0.28&&y+1.8>c[4]&&y+0.3<c[5])||inHouse(x,z,y,0.28);
 function walkStep(dt){
   if(WK.pull){ camera.position.copy(WK.tp); WK.pull=false; }
-  const K=WK.keys;
-  if(!K.size&&!WK.jumpQ&&!(WK.on&&(WK.air||Math.abs(WK.sw)>0.01))){ WK.jumpQ=false; WK.v=0; return; }
-  if(fly){ fly=null; controls.enabled=true; }
-  if(playing) setPlaying(false);
-  controls.autoRotate=false;
+  const K=WK.keys, has=(...k)=>k.some(c=>K.has(c))?1:0;
+  let ix=has('KeyD','ArrowRight')-has('KeyA','ArrowLeft')+WK.stick.x, iy=has('KeyW','ArrowUp')-has('KeyS','ArrowDown')-WK.stick.y; const turn=has('KeyQ')-has('KeyE'), steer=Math.hypot(ix,iy)>0.12;
+  const act=steer||turn||WK.jumpQ||WK.go; if(!WK.on&&!act) return;
+  if(act){ if(fly){ fly=null; controls.enabled=true; } if(playing) setPlaying(false); controls.autoRotate=false; PERF.lastInput=performance.now(); }
   if(!WK.on) walkEnter();
-  const f=(K.has('KeyW')||K.has('ArrowUp')?1:0)-(K.has('KeyS')||K.has('ArrowDown')?1:0);
-  const r=(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0);
-  const sd=(K.has('KeyE')?1:0)-(K.has('KeyQ')?1:0);
-  const cp=camera.position, tg=controls.target, x0=WK.x, z0=WK.z;
-  const dyaw=-r*dt*1.9; WK.yaw+=dyaw;
-  const sp=(WK.run?8.5:3.4)*(f<0?0.6:1)*dt, fx=Math.sin(WK.yaw), fz=Math.cos(WK.yaw);
-  let nx=WK.x+(fx*f-fz*sd)*sp, nz=WK.z+(fz*f+fx*sd)*sp;
+  const cp=camera.position, tg=controls.target, x0=WK.x, z0=WK.z, cy=Math.atan2(tg.x-cp.x,tg.z-cp.z), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  let head=null, sp=0;      // where to walk, and how fast
+  if(steer){ WK.go=null; const m=Math.min(1,Math.hypot(ix,iy)); head=cy-Math.atan2(ix,iy); sp=(WK.run||Math.hypot(WK.stick.x,WK.stick.y)>0.97?8.5:3.4)*m; }
+  else if(WK.go){ const dx=WK.go.x-WK.x, dz=WK.go.z-WK.z, d=Math.hypot(dx,dz); if(d<0.3) WK.go=null; else { head=Math.atan2(dx,dz); sp=Math.min(WK.run||d>14?6.5:3.6,d*5); } }
+  goRing.visible=!!WK.go;
+  // the camera swings in behind, unless the visitor is looking round with the mouse
+  let dyaw=turn*dt*1.9; if(head!==null&&!WK.drag&&performance.now()-WK.dragT>1500) dyaw+=Math.sin(wrap(head-cy))*dt*(WK.go?1.6:0.9);
+  if(head!==null) WK.yaw+=wrap(head-WK.yaw)*Math.min(1,dt*11);
+  let nx=WK.x+(head===null?0:Math.sin(head)*sp*dt), nz=WK.z+(head===null?0:Math.cos(head)*sp*dt);
   nx=Math.max(GX0+4,Math.min(GX0+GNX-5,nx)); nz=Math.max(GZ0+4,Math.min(GZ0+GNZ-5,nz));
   const g0=walkGround(WK.x,WK.z,WK.y);
   // retaining walls and terrace edges stop you; steps and slopes do not; a jump clears anything lower than the feet
   const inside=walkHit(WK.x,WK.z,WK.y), free=(x,z)=>{ const a=walkGround(x,z,WK.y); return a-WK.y<=(WK.air?0.15:1.1)&&g0-a<=3&&(inside||!walkHit(x,z,WK.y)); };   // already inside something (landed on a rock): let them out
-  if(free(nx,nz)){ WK.x=nx; WK.z=nz; } else if(free(nx,WK.z)) WK.x=nx; else if(free(WK.x,nz)) WK.z=nz;      // slide along what is in the way
+  if(head===null); else if(free(nx,nz)){ WK.x=nx; WK.z=nz; } else if(free(nx,WK.z)) WK.x=nx; else if(free(WK.x,nz)) WK.z=nz;      // slide along what is in the way
   const g=walkGround(WK.x,WK.z,WK.y);
   if(WK.jumpQ&&!WK.air){ WK.air=true; WK.vy=5.6; }
   WK.jumpQ=false;
   if(WK.air){ WK.vy-=15*dt; WK.y+=WK.vy*dt; if(WK.y<=g&&WK.vy<=0){ WK.y=g; WK.vy=0; WK.air=false; } }
   else if(WK.y-g>0.6){ WK.air=true; WK.vy=0; }                                      // walked off a ledge: fall
   else WK.y+=(g-WK.y)*Math.min(1,dt*14);
-  // pose
-  const moving=(f||sd)&&(WK.x!==x0||WK.z!==z0);
-  WK.sw+=((moving?1:0)-WK.sw)*Math.min(1,dt*9); if(!moving&&WK.sw<0.01) WK.sw=0;
-  WK.v=moving?Math.hypot(WK.x-x0,WK.z-z0)/dt*(f<0?-1:1):0;
-  AV.position.set(WK.x,WK.y+0.02,WK.z); AV.rotation.y=WK.yaw+(sd&&!f?sd*-0.5:0);
+  WK.v=head===null?0:Math.hypot(WK.x-x0,WK.z-z0)/Math.max(dt,1e-3);
+  if(WK.go){ WK.stuck=WK.v<sp*0.3?WK.stuck+dt:0; if(WK.stuck>0.6) WK.go=null; }      // something in the way: stop there
+  AV.position.set(WK.x,WK.y+0.02,WK.z); AV.rotation.y=WK.yaw;
   WK.blob.position.set(WK.x,g+0.04,WK.z); const bs=1/(1+(WK.y-g)*0.5); WK.blob.scale.setScalar(bs); WK.blob.material.uniforms.uA.value=0.5*bs;
   // the camera keeps its place relative to the traveller: it moves with them and swings round as they turn
-  const cy0=WK.camY; WK.camY+=(WK.y-WK.camY)*Math.min(1,dt*(WK.air?5:9));
+  WK.camY+=(WK.y-WK.camY)*Math.min(1,dt*(WK.air?5:9));
   const ox=cp.x-tg.x, oz=cp.z-tg.z, c=Math.cos(dyaw), sn2=Math.sin(dyaw), oy=cp.y-tg.y;
   tg.set(WK.x,WK.camY+1.45,WK.z); cp.set(tg.x+ox*c+oz*sn2,tg.y+oy,tg.z-ox*sn2+oz*c);
-  PERF.lastInput=performance.now();
 }
 
 /* ---------------- seasons & time ---------------- */
@@ -1480,7 +1251,7 @@ function applySeason(){
     recolor(F.blob,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.75)); recolor(F.far,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.7+0.25*b.k)); if(F.hero) recolor(F.hero,(b)=>_c.set(pal[Math.floor(b.k*pal.length)]).multiplyScalar(0.75));
     recolor(F.cards,(c)=>{ _c.set(pal[Math.floor((c.k*0.7+c.k2*0.3)*pal.length)%pal.length]); _c.offsetHSL((c.k2-0.5)*0.04,0,(c.k2-0.5)*0.08); return _c; });
     const decid=!SP[kind].ever; setChunkVisible(F.blob,!(winter&&decid)); setChunkVisible(F.far,!(winter&&decid)); setChunkVisible(F.cards,!(winter&&decid)); }
-  placeMaples(true);
+  placeLods(true);
   for(let i=0;i<hedgeMesh.count;i++) hedgeMesh.setColorAt(i,_c.set(S.hedge[i%S.hedge.length])); hedgeMesh.instanceColor.needsUpdate=true;
   U_GRASS.value.set(S.grass); U_LITTER.value.set(S.litter);
   falls.forEach((l,i)=>{ fallMesh.setColorAt(i,_c.set(S.fall[i%S.fall.length])); l.on=i<S.fallN; spawnFall(l,true); }); if(fallMesh.instanceColor) fallMesh.instanceColor.needsUpdate=true;
@@ -1504,7 +1275,7 @@ function applyTime(){
   envGround.color.set(night?'#141418':winter?'#c8ccd0':'#5a5a52'); envTrees.color.set(night?'#0c120c':winter?'#5a6458':'#3f5236'); envBld.color.set(night?'#3a3024':'#8a8070');
   bakeEnv(); renderer.toneMappingExposure=night?1.25:dusk?1.1:(winter?0.9:1.0);
   U.uDusk.value=dusk?1:0; U.uNight.value=night?1:0;
-  M.lampGlow.emissiveIntensity=night?3.2:dusk?1.4:0; M.shopIn.emissiveIntensity=night?0.55:dusk?0.25:0; beamMat.opacity=night?0.16:0;
+  M.lampGlow.emissiveIntensity=night?3.2:dusk?1.4:0; beamMat.opacity=night?0.16:0;
   NLIGHTS.forEach((l,i)=>l.intensity=(night?90:dusk?25:0)*(i>2?3:1));   // the last two light the stage from below
   renderer.shadowMap.needsUpdate=true;
   $('#bTime').textContent='时间：'+TIMES[timeIdx];
@@ -1532,18 +1303,22 @@ const ray=new THREE.Raycaster(), mouse=new THREE.Vector2(); let downPos=null;
 renderer.domElement.addEventListener('pointerdown',e=>{ downPos=[e.clientX,e.clientY]; });
 renderer.domElement.addEventListener('pointerup',e=>{
   if(!downPos||Math.hypot(e.clientX-downPos[0],e.clientY-downPos[1])>6) return;
-  const hit=pick(e); if(!hit) return;
+  const hit=pick(e); if(!hit){ const g=pickGround(); if(g) walkTo(g[0],g[1]); return; }
   if(hit.jizo){ turnJizo(); return; }
   const h=byId[hit.hs]; if(!h) return;
   if(h.id==='otowa'&&cur===h.idx){ drinkOtowa(); return; }
   if(cur!==h.idx) goStop(h.idx);
 });
+// the spot of ground or floor under the last picked point, or the foot of the wall in front of it; only from close to the ground
+function pickGround(){ const cp=camera.position, d=ray.ray.direction; if(!WK.on&&cp.y-HW(cp.x,cp.z)>7) return null; const feet=WK.on?WK.y:cp.y-1.6;
+  for(let t=0.6;t<90;t+=0.2){ const x=cp.x+d.x*t, y=cp.y+d.y*t, z=cp.z+d.z*t; if(y<=walkGround(x,z,feet)||y<feet+4&&t>4&&walkHit(x,z,y-1)) return [x,z]; } return null; }
 let pickT=0; renderer.domElement.addEventListener('pointermove',e=>{ if(e.buttons) return; const n=performance.now(); if(n-pickT<90) return; pickT=n; renderer.domElement.style.cursor=pick(e)?'pointer':'grab'; });
 function pick(e){
   mouse.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1); ray.setFromCamera(mouse,camera); ray.far=700;
   const hits=ray.intersectObjects(clickables,true);
   for(const h of hits){ const o=h.object; if(o.parent===markerGroup||o.parent?.parent===markerGroup){ if(!markerGroup.visible) continue; }
     if(o.userData.jizo) return {jizo:true};
+    if(WK.on&&!(o.parent===markerGroup||o.parent?.parent===markerGroup)) continue;      // on foot a click on a building means: go there
     if(o.userData.hs) return {hs:o.userData.hs,point:h.point}; }
   return null;
 }
@@ -1559,7 +1334,7 @@ function buildComposer(){
   gtao.updateGtaoMaterial({radius:1.1,distanceExponent:1.2,thickness:1.4,scale:1.15,samples:12});
   gtao.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:5,rings:2,samples:12});
   gtao.blendIntensity=0.8;
-  { const hide=gtao.overrideVisibility.bind(gtao); gtao.overrideVisibility=()=>{ hide(); for(const im of mapleLeaves) im.visible=false; }; }   // the AO pass knows no alpha: a card would count as a solid square
+  { const hide=gtao.overrideVisibility.bind(gtao); gtao.overrideVisibility=()=>{ hide(); for(const im of [...mapleLeaves,...visitorMeshes]) im.visible=false; }; }   // the AO pass knows no alpha: a card would count as a solid square, and a walking visitor would stand still
   composer.addPass(gtao);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.25,0.5,0.95));
   composer.addPass(new OutputPass());
@@ -1575,7 +1350,7 @@ function setQuality(q){
 }
 // distance LOD for the leaf cards and twigs: far chunks draw a shuffled subset (re-evaluated only after the camera moves 8 m)
 const LODP=new THREE.Vector3(1e9,0,0);
-function applyLod(){ const cp=camera.position; if(LODP.distanceToSquared(cp)<64) return; LODP.copy(cp); placeMaples(); let ch_=false;
+function applyLod(){ const cp=camera.position; if(LODP.distanceToSquared(cp)<64) return; LODP.copy(cp); placeLods(); let ch_=false;
   for(const ch of CHUNKED){ if(ch.lod>=1) continue; const qk=quality==='high'?1:ch.lod;
     for(const im of ch.list){ const c=im.userData.c, d=Math.hypot(c[0]-cp.x,c[1]-cp.y,c[2]-cp.z), dk=d<220?1:Math.max(0.15,1-(d-220)/420);
       const n=Math.max(1,Math.floor(im.userData.full*qk*dk)); if(im.count!==n){ im.count=n; ch_=true; } } }
@@ -1592,7 +1367,7 @@ addEventListener('pointermove',e=>{ if(e.buttons) perfPoke(); },{passive:true,ca
 addEventListener('focus',perfPoke);
 function perfInterval(){
   const since=performance.now()-PERF.lastInput;
-  if(fly||controls.autoRotate||since<1500||WK.keys.size||WK.air) return 1000/60;
+  if(fly||controls.autoRotate||since<1500||WK.keys.size||WK.air||WK.go||WK.stick.x||WK.stick.y) return 1000/60;
   if(!document.hasFocus()||!$('#intro').classList.contains('gone')||(since>45000&&!playing)) return 1000/15;
   return 1000/30;
 }
@@ -1632,10 +1407,7 @@ function frame(){
     sun.target.position.set(tx,Math.round(controls.target.y/4)*4,tz); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR,400);
     if(span!==shadowSpan){ shadowSpan=span; const sc=sun.shadow.camera; sc.left=-span; sc.right=span; sc.top=span; sc.bottom=-span; sc.updateProjectionMatrix(); } }
   // walkers and cyclists
-  for(let i=0;i<WALKERS.length;i++){ const p=WALKERS[i]; p.s+=p.dir*p.v*dt; if(p.s>p.w.L){ p.s=p.w.L; p.dir=-1; } else if(p.s<0){ p.s=0; p.dir=1; }
-    walkAt(p.w,p.s,_wk); const hx=_wk.dx*p.dir, hz=_wk.dz*p.dir; const x=_wk.x+(-_wk.dz)*p.off, z=_wk.z+_wk.dx*p.off;
-    _q.setFromAxisAngle(_v.set(0,1,0),Math.atan2(hx,hz)); _m.compose(_v0.set(x,HW(x,z)+0.16+Math.abs(Math.sin(t*7.2+x*1.7+z*1.3))*0.03,z),_q,_s.set(1,1,1)); walkBody.setMatrixAt(i,_m); walkHead.setMatrixAt(i,_m); }
-  walkBody.instanceMatrix.needsUpdate=true; walkHead.instanceMatrix.needsUpdate=true;
+  placeWalkers(dt);
   jizoHead.rotation.y+=(jizoTarget-jizoHead.rotation.y)*Math.min(1,dt*4);
   // falling ginkgo leaves / petals near the camera
   { let any=false; for(let i=0;i<FALL_N;i++){ const l=falls[i]; if(!l.on){ continue; } any=true;

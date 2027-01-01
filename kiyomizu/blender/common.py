@@ -208,12 +208,12 @@ def bake_ao(obs, dist, samples=64, floor=.3):
         me.color_attributes.remove(me.color_attributes['AO']); me.color_attributes.active_color = me.color_attributes['Col']
 
 
-def export(name, obs, **k):
+def export(name, obs, pos=15, uv=14, **k):
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs: o.select_set(True)
     path = os.path.join(OUT, name + '.glb')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_image_format='WEBP', export_image_quality=82,
                               export_vertex_color='ACTIVE', export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
-                              export_draco_position_quantization=15, export_draco_texcoord_quantization=14, export_yup=True, **k)
+                              export_draco_position_quantization=pos, export_draco_texcoord_quantization=uv, export_draco_normal_quantization=8, export_draco_color_quantization=8, export_yup=True, **k)
     tri = sum(len(p.vertices) - 2 for o in obs if o.type == 'MESH' for p in o.data.polygons)
     print(f'EXPORT {name}: {os.path.getsize(path) / 1e6:.2f} MB, {tri} triangles')
